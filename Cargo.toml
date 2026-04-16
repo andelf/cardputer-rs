@@ -1,0 +1,29 @@
+[package]
+name = "cardputer-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+
+[dependencies]
+embassy-executor = { version = "0.9.1", features = ["log"] }
+embassy-time = { version = "0.5.0", features = ["log"] }
+esp-backtrace = { version = "0.18.1", features = ["esp32s3", "panic-handler", "println"] }
+esp-bootloader-esp-idf = { version = "0.4.0", features = ["esp32s3", "log-04"] }
+esp-hal = { version = "~1.0", features = ["esp32s3", "unstable", "log-04"] }
+esp-println = { version = "0.16.1", features = ["esp32s3", "log-04"] }
+esp-rtos = { version = "0.2.0", features = ["embassy", "esp32s3", "log-04"] }
+log = "0.4.27"
+critical-section = "1.2.0"
+static_cell = "2.1.1"
+
+[profile.dev]
+opt-level = "s"
+
+[profile.release]
+codegen-units = 1
+debug = 2
+debug-assertions = false
+incremental = false
+lto = "fat"
+opt-level = "s"
+overflow-checks = false
