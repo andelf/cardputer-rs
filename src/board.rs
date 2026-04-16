@@ -15,6 +15,10 @@ pub mod pins {
     pub const I2C_SDA: u8 = 8;
     pub const I2C_SCL: u8 = 9;
     pub const KEYBOARD_INT: u8 = 11;
+    pub const AUDIO_BCLK: u8 = 41;
+    pub const AUDIO_LRCK: u8 = 43;
+    pub const AUDIO_TO_CODEC: u8 = 42;
+    pub const AUDIO_FROM_CODEC: u8 = 46;
 
     pub const BATTERY_ADC: u8 = 10;
     pub const IR_TX: u8 = 44;

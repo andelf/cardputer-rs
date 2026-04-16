@@ -1,7 +1,9 @@
 #![no_std]
 
+pub mod audio;
 pub mod board;
 pub mod display;
+pub mod keyboard;
 
 pub fn init_logging() {
     esp_println::logger::init_logger_from_env();

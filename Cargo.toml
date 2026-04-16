@@ -21,6 +21,7 @@ mipidsi = "0.10.0"
 mipidsi08 = { package = "mipidsi", version = "0.8.0" }
 critical-section = "1.2.0"
 static_cell = "2.1.1"
+heapless = "0.8.0"
 
 [profile.dev]
 opt-level = "s"
