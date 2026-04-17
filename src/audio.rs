@@ -1,6 +1,7 @@
 use embedded_hal::i2c::I2c;
 
 pub const ES8311_ADDRESS: u8 = 0x18;
+pub const WAV_HEADER_LEN: usize = 44;
 
 const RESET_REG00: u8 = 0x00;
 const CLK_MANAGER_REG01: u8 = 0x01;
@@ -118,4 +119,31 @@ where
     fn write_reg(&mut self, reg: u8, value: u8) -> Result<(), E> {
         self.i2c.write(ES8311_ADDRESS, &[reg, value])
     }
+}
+
+pub fn wav_header_pcm_mono_16bit(
+    sample_rate_hz: u32,
+    data_bytes: u32,
+) -> [u8; WAV_HEADER_LEN] {
+    let mut header = [0u8; WAV_HEADER_LEN];
+    let riff_size = 36 + data_bytes;
+    let byte_rate = sample_rate_hz * 2;
+    let block_align = 2u16;
+    let bits_per_sample = 16u16;
+
+    header[0..4].copy_from_slice(b"RIFF");
+    header[4..8].copy_from_slice(&riff_size.to_le_bytes());
+    header[8..12].copy_from_slice(b"WAVE");
+    header[12..16].copy_from_slice(b"fmt ");
+    header[16..20].copy_from_slice(&16u32.to_le_bytes());
+    header[20..22].copy_from_slice(&1u16.to_le_bytes());
+    header[22..24].copy_from_slice(&1u16.to_le_bytes());
+    header[24..28].copy_from_slice(&sample_rate_hz.to_le_bytes());
+    header[28..32].copy_from_slice(&byte_rate.to_le_bytes());
+    header[32..34].copy_from_slice(&block_align.to_le_bytes());
+    header[34..36].copy_from_slice(&bits_per_sample.to_le_bytes());
+    header[36..40].copy_from_slice(b"data");
+    header[40..44].copy_from_slice(&data_bytes.to_le_bytes());
+
+    header
 }

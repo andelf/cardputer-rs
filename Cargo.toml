@@ -6,6 +6,7 @@ rust-version = "1.88"
 
 [dependencies]
 embassy-executor = { version = "0.9.1", features = ["log"] }
+embassy-sync = "0.8.0"
 embassy-time = { version = "0.5.0", features = ["log"] }
 embedded-graphics = "0.8.2"
 embedded-hal = "1.0.0"
