@@ -1,6 +1,15 @@
 use esp_hal::{
+    Blocking,
     clock::CpuClock,
+    delay::Delay,
     gpio::{Level, Output, OutputConfig},
+    i2c::master::{Config as I2cConfig, I2c},
+    peripherals,
+    spi::{
+        Mode,
+        master::{Config as SpiConfig, Spi},
+    },
+    time::Rate,
     timer::timg::TimerGroup,
 };
 
@@ -29,8 +38,38 @@ pub mod pins {
     pub const SD_CLK: u8 = 40;
 }
 
-pub struct Board {
+pub type BoardI2c = I2c<'static, Blocking>;
+pub type BoardSpi = Spi<'static, Blocking>;
+
+pub struct DisplayParts {
     pub backlight: Output<'static>,
+    pub rst: Output<'static>,
+    pub dc: Output<'static>,
+    pub cs: Output<'static>,
+    pub spi: BoardSpi,
+}
+
+pub struct SdParts {
+    pub spi: BoardSpi,
+    pub cs: Output<'static>,
+}
+
+pub struct AudioParts {
+    pub i2s0: peripherals::I2S0<'static>,
+    pub dma_ch0: peripherals::DMA_CH0<'static>,
+    pub bclk: peripherals::GPIO41<'static>,
+    pub ws: peripherals::GPIO43<'static>,
+    pub to_codec: peripherals::GPIO42<'static>,
+    pub from_codec: peripherals::GPIO46<'static>,
+}
+
+pub struct Board {
+    pub delay: Delay,
+    pub display: DisplayParts,
+    pub i2c: BoardI2c,
+    pub sd: SdParts,
+    pub audio: AudioParts,
+    pub keyboard_int: peripherals::GPIO11<'static>,
 }
 
 impl Board {
@@ -41,12 +80,80 @@ impl Board {
         let timg0 = TimerGroup::new(peripherals.TIMG0);
         esp_rtos::start(timg0.timer0);
 
-        let backlight = Output::new(
-            peripherals.GPIO38,
-            Level::High,
-            OutputConfig::default(),
-        );
+        let display = DisplayParts {
+            backlight: Output::new(
+                peripherals.GPIO38,
+                Level::High,
+                OutputConfig::default(),
+            ),
+            rst: Output::new(
+                peripherals.GPIO33,
+                Level::High,
+                OutputConfig::default(),
+            ),
+            dc: Output::new(
+                peripherals.GPIO34,
+                Level::Low,
+                OutputConfig::default(),
+            ),
+            cs: Output::new(
+                peripherals.GPIO37,
+                Level::Low,
+                OutputConfig::default(),
+            ),
+            spi: Spi::new(
+                peripherals.SPI3,
+                SpiConfig::default()
+                    .with_frequency(Rate::from_mhz(40))
+                    .with_mode(Mode::_0),
+            )
+            .expect("failed to create SPI3")
+            .with_sck(peripherals.GPIO36)
+            .with_mosi(peripherals.GPIO35),
+        };
 
-        Self { backlight }
+        let i2c = I2c::new(
+            peripherals.I2C0,
+            I2cConfig::default().with_frequency(Rate::from_khz(100)),
+        )
+        .expect("failed to create I2C0")
+        .with_sda(peripherals.GPIO8)
+        .with_scl(peripherals.GPIO9);
+
+        let sd = SdParts {
+            spi: Spi::new(
+                peripherals.SPI2,
+                SpiConfig::default()
+                    .with_frequency(Rate::from_mhz(25))
+                    .with_mode(Mode::_0),
+            )
+            .expect("failed to create SPI2")
+            .with_sck(peripherals.GPIO40)
+            .with_mosi(peripherals.GPIO14)
+            .with_miso(peripherals.GPIO39),
+            cs: Output::new(
+                peripherals.GPIO12,
+                Level::High,
+                OutputConfig::default(),
+            ),
+        };
+
+        let audio = AudioParts {
+            i2s0: peripherals.I2S0,
+            dma_ch0: peripherals.DMA_CH0,
+            bclk: peripherals.GPIO41,
+            ws: peripherals.GPIO43,
+            to_codec: peripherals.GPIO42,
+            from_codec: peripherals.GPIO46,
+        };
+
+        Self {
+            delay: Delay::new(),
+            display,
+            i2c,
+            sd,
+            audio,
+            keyboard_int: peripherals.GPIO11,
+        }
     }
 }

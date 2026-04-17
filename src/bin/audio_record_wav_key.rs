@@ -9,10 +9,10 @@ use core::fmt::Write;
 
 use cardputer_rs::{
     audio::{Es8311, WAV_HEADER_LEN, wav_header_pcm_mono_16bit},
-    board::pins,
+    board::{Board, pins},
     init_logging,
     keyboard::{Key, SpecialKey, Tca8418Keyboard},
-    sdcard::{SdFatCard, SdSpiDevice, new_volume_manager, sd_spi_config},
+    sdcard::{SdFatCard, SdSpiDevice, new_volume_manager},
 };
 use display_interface_spi::SPIInterface;
 use embassy_executor::Spawner;
@@ -28,19 +28,10 @@ use embedded_hal_bus::spi::ExclusiveDevice;
 use embedded_sdmmc::{Mode as FileMode, VolumeIdx};
 use esp_backtrace as _;
 use esp_hal::{
-    Blocking,
-    clock::CpuClock,
     delay::Delay,
     dma_buffers,
-    gpio::{Level, Output, OutputConfig},
-    i2c::master::{Config as I2cConfig, I2c},
     i2s::master::{Channels, Config as I2sConfig, DataFormat, I2s},
-    spi::{
-        Mode,
-        master::{Config as SpiConfig, Spi},
-    },
     time::Rate,
-    timer::timg::TimerGroup,
 };
 use heapless::String;
 use log::info;
@@ -164,35 +155,36 @@ impl RecordUi {
 async fn main(spawner: Spawner) -> ! {
     init_logging();
 
-    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
-    let peripherals = esp_hal::init(config);
-
-    let timg0 = TimerGroup::new(peripherals.TIMG0);
-    esp_rtos::start(timg0.timer0);
-
     let _spawner = spawner;
-    let _backlight =
-        Output::new(peripherals.GPIO38, Level::High, OutputConfig::default());
-
-    let rst = Output::new(peripherals.GPIO33, Level::High, OutputConfig::default());
-    let dc = Output::new(peripherals.GPIO34, Level::Low, OutputConfig::default());
-    let cs = Output::new(peripherals.GPIO37, Level::Low, OutputConfig::default());
-
-    let lcd_spi: Spi<'_, Blocking> = Spi::new(
-        peripherals.SPI3,
-        SpiConfig::default()
-            .with_frequency(Rate::from_mhz(40))
-            .with_mode(Mode::_0),
-    )
-    .expect("failed to create SPI3")
-    .with_sck(peripherals.GPIO36)
-    .with_mosi(peripherals.GPIO35);
+    let Board {
+        mut delay,
+        display,
+        i2c,
+        sd,
+        audio,
+        ..
+    } = Board::init();
+    let cardputer_rs::board::DisplayParts {
+        backlight: _backlight,
+        rst,
+        dc,
+        cs,
+        spi: lcd_spi,
+    } = display;
+    let cardputer_rs::board::SdParts { spi: sd_spi, cs: sd_cs } = sd;
+    let cardputer_rs::board::AudioParts {
+        i2s0,
+        dma_ch0,
+        bclk,
+        ws,
+        from_codec,
+        ..
+    } = audio;
 
     let lcd_device = ExclusiveDevice::new_no_delay(lcd_spi, cs)
         .expect("failed to build exclusive LCD SPI device");
     let di = SPIInterface::new(lcd_device, dc);
 
-    let mut delay = Delay::new();
     let mut display = Builder::new(ST7789, di)
         .display_size(DISPLAY_WIDTH, DISPLAY_HEIGHT)
         .display_offset(DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y)
@@ -201,12 +193,6 @@ async fn main(spawner: Spawner) -> ! {
         .reset_pin(rst)
         .init(&mut delay)
         .expect("failed to init ST7789 via mipidsi 0.8");
-
-    let i2c_config = I2cConfig::default().with_frequency(Rate::from_khz(100));
-    let i2c = I2c::new(peripherals.I2C0, i2c_config)
-        .expect("failed to create I2C0")
-        .with_sda(peripherals.GPIO8)
-        .with_scl(peripherals.GPIO9);
 
     let mut codec = Es8311::new(i2c);
     codec
@@ -222,12 +208,6 @@ async fn main(spawner: Spawner) -> ! {
         .is_some()
     {}
 
-    let sd_spi: Spi<'_, Blocking> = Spi::new(peripherals.SPI2, sd_spi_config())
-        .expect("failed to create SPI2")
-        .with_sck(peripherals.GPIO40)
-        .with_mosi(peripherals.GPIO14)
-        .with_miso(peripherals.GPIO39);
-    let sd_cs = Output::new(peripherals.GPIO12, Level::High, OutputConfig::default());
     let sd_device = SdSpiDevice::new(sd_spi, sd_cs, Delay::new())
         .expect("failed to build exclusive SPI device for SD");
     let sdcard: SdFatCard<'_> = embedded_sdmmc::SdCard::new(sd_device, Delay::new());
@@ -236,8 +216,8 @@ async fn main(spawner: Spawner) -> ! {
 
     let (mut rx_buffer, rx_descriptors, _, _) = dma_buffers!(DMA_RX_BYTES, 0);
     let i2s = I2s::new(
-        peripherals.I2S0,
-        peripherals.DMA_CH0,
+        i2s0,
+        dma_ch0,
         I2sConfig::new_tdm_philips()
             .with_sample_rate(Rate::from_hz(SAMPLE_RATE_HZ))
             .with_data_format(DataFormat::Data16Channel16)
@@ -247,9 +227,9 @@ async fn main(spawner: Spawner) -> ! {
 
     let mut i2s_rx = i2s
         .i2s_rx
-        .with_bclk(peripherals.GPIO41)
-        .with_ws(peripherals.GPIO43)
-        .with_din(peripherals.GPIO46)
+        .with_bclk(bclk)
+        .with_ws(ws)
+        .with_din(from_codec)
         .build(rx_descriptors);
 
     info!(
