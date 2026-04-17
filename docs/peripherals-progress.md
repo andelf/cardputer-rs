@@ -85,6 +85,7 @@ Status labels:
 - Hardware: `ES8311` on I2C plus I2S capture on `GPIO41/43/46`
 - Current capability:
   - codec init for microphone path
+  - codec init for speaker path
   - microphone gain and output volume helpers
   - raw waveform monitor
   - WAV header generation helpers
@@ -93,9 +94,10 @@ Status labels:
   - [src/bin/audio_record_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_demo.rs:1)
 - Known issues:
   - audio codec support is focused on capture bring-up
-  - playback path is not exposed as a library abstraction yet
+  - playback path has codec init support but no validated speaker demo yet
 - Next step:
   - add a reusable audio session API that separates codec init, record, and playback roles
+  - add a minimal speaker playback demo driven by I2S TX
 
 ## Audio Recording To SD
 
@@ -171,3 +173,13 @@ Status labels:
   - [src/sdcard.rs](/Users/mono/Elec/ESP/cardputer-rs/src/sdcard.rs:1)
 - The current examples still carry a large amount of repeated board wiring and peripheral session setup.
 - The next maintainability milestone is to move shared bring-up into the library and keep `src/bin/*` focused on behavior and UI.
+
+## Project Process Notes
+
+- Status: `Done`
+- Current capability:
+  - local reference paths for board docs, official examples, codec references, and research notes are documented in [AGENTS.md](/Users/mono/Elec/ESP/cardputer-rs/AGENTS.md:1)
+- Known issues:
+  - those references are documented, while the code still does not centralize enough reusable board helpers
+- Next step:
+  - keep `AGENTS.md` aligned with the board bring-up workflow and add any newly verified local references there
