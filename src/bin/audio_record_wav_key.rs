@@ -8,15 +8,16 @@
 use core::fmt::Write;
 
 use cardputer_rs::{
-    audio::{Es8311, WAV_HEADER_LEN, wav_header_pcm_mono_16bit},
+    audio::{Es8311, WAV_HEADER_LEN},
     board::{Board, pins},
     init_logging,
     keyboard::{Key, SpecialKey, Tca8418Keyboard},
+    recording::{SaveStats, WaveformState, build_record_file_name, kib_per_s, read_current_sequence, save_pcm_mono_wav, write_current_sequence},
     sdcard::{SdFatCard, SdSpiDevice, new_volume_manager},
 };
 use display_interface_spi::SPIInterface;
 use embassy_executor::Spawner;
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, Timer};
 use embedded_graphics::{
     mono_font::{MonoTextStyle, ascii::FONT_10X20, ascii::FONT_6X10},
     pixelcolor::Rgb565,
@@ -25,7 +26,6 @@ use embedded_graphics::{
     text::Text,
 };
 use embedded_hal_bus::spi::ExclusiveDevice;
-use embedded_sdmmc::{Mode as FileMode, VolumeIdx};
 use esp_backtrace as _;
 use esp_hal::{
     delay::Delay,
@@ -48,7 +48,6 @@ const DISPLAY_OFFSET_Y: u16 = 40;
 const SAMPLE_RATE_HZ: u32 = 16_000;
 const RECORD_SECONDS: u32 = 5;
 const TARGET_SAMPLES: usize = (SAMPLE_RATE_HZ as usize) * (RECORD_SECONDS as usize);
-const RECORD_SEQ_FILE: &str = "RECSEQ.TXT";
 const WAVEFORM_WIDTH: usize = 200;
 const WAVEFORM_TOP: i32 = 64;
 const WAVEFORM_HEIGHT: i32 = 22;
@@ -68,29 +67,16 @@ enum UiMode {
 
 struct RecordUi {
     mode: UiMode,
-    waveform: [i16; WAVEFORM_WIDTH],
-    newest_sample: i16,
-    peak_abs: i16,
-    samples_written: usize,
+    meter: WaveformState<WAVEFORM_WIDTH>,
     file_name: String<12>,
     message: String<40>,
-}
-
-#[derive(Clone, Copy)]
-struct SaveStats {
-    data_bytes: u32,
-    elapsed_ms: u64,
-    chunks: usize,
 }
 
 impl RecordUi {
     fn new() -> Self {
         let mut ui = Self {
             mode: UiMode::Idle,
-            waveform: [0; WAVEFORM_WIDTH],
-            newest_sample: 0,
-            peak_abs: 1,
-            samples_written: 0,
+            meter: WaveformState::new(),
             file_name: String::new(),
             message: String::new(),
         };
@@ -100,10 +86,7 @@ impl RecordUi {
 
     fn start_recording(&mut self, file_name: &str) {
         self.mode = UiMode::Recording;
-        self.waveform.fill(0);
-        self.newest_sample = 0;
-        self.peak_abs = 1;
-        self.samples_written = 0;
+        self.meter.reset();
         self.file_name.clear();
         let _ = self.file_name.push_str(file_name);
         self.message.clear();
@@ -121,29 +104,16 @@ impl RecordUi {
         self.file_name.clear();
         let _ = self.file_name.push_str(file_name);
         self.message.clear();
-        let kib_per_s = if stats.elapsed_ms == 0 {
-            0
-        } else {
-            ((u64::from(stats.data_bytes) * 1000) / stats.elapsed_ms) / 1024
-        };
+        let kib_per_s = kib_per_s(stats);
         let _ = write!(self.message, "Saved {} KiB/s", kib_per_s);
     }
 
     fn push_samples(&mut self, pcm: &[i16]) {
-        for &sample in pcm {
-            self.waveform.rotate_left(1);
-            self.waveform[WAVEFORM_WIDTH - 1] = sample;
-            self.newest_sample = sample;
-            self.peak_abs = self.peak_abs.max(sample.saturating_abs());
-        }
-
-        self.samples_written += pcm.len();
-        self.peak_abs = self.peak_abs.saturating_sub((self.peak_abs / 32).max(1));
-        self.peak_abs = self.peak_abs.max(1);
+        self.meter.push_samples(pcm);
     }
 
     fn progress_percent(&self) -> u32 {
-        ((self.samples_written as u64 * 100) / (TARGET_SAMPLES as u64)) as u32
+        ((self.meter.samples_recorded * 100) / (TARGET_SAMPLES as u64)) as u32
     }
 }
 
@@ -212,7 +182,7 @@ async fn main(spawner: Spawner) -> ! {
         .expect("failed to build exclusive SPI device for SD");
     let sdcard: SdFatCard<'_> = embedded_sdmmc::SdCard::new(sd_device, Delay::new());
     let volume_mgr = new_volume_manager(sdcard);
-    let mut next_sequence = current_sequence(&volume_mgr);
+    let mut next_sequence = read_current_sequence(&volume_mgr);
 
     let (mut rx_buffer, rx_descriptors, _, _) = dma_buffers!(DMA_RX_BYTES, 0);
     let i2s = I2s::new(
@@ -295,7 +265,7 @@ async fn main(spawner: Spawner) -> ! {
                                     .expect("failed to flush pre-roll I2S samples");
                             }
 
-                            while ui.samples_written < TARGET_SAMPLES {
+                            while (ui.meter.samples_recorded as usize) < TARGET_SAMPLES {
                                 let mut stop_requested = false;
                                 while let Some(event) =
                                     keyboard.poll_event().expect("keyboard poll failed")
@@ -316,10 +286,12 @@ async fn main(spawner: Spawner) -> ! {
                                     let sample_count =
                                         decode_pcm16_stereo_peak(&raw[..popped], &mut pcm);
                                     let remaining =
-                                        TARGET_SAMPLES.saturating_sub(ui.samples_written);
+                                        TARGET_SAMPLES.saturating_sub(
+                                            ui.meter.samples_recorded as usize
+                                        );
                                     let write_count = sample_count.min(remaining);
                                     if write_count > 0 {
-                                        let start = ui.samples_written;
+                                        let start = ui.meter.samples_recorded as usize;
                                         let end = start + write_count;
                                         recording[start..end]
                                             .copy_from_slice(&pcm[..write_count]);
@@ -339,7 +311,10 @@ async fn main(spawner: Spawner) -> ! {
 
                         ui.set_saving();
                         ui_dirty = true;
-                        info!("recording stopping at {} samples", ui.samples_written);
+                        info!(
+                            "recording stopping at {} samples",
+                            ui.meter.samples_recorded
+                        );
                         break;
                     }
                 }
@@ -347,17 +322,13 @@ async fn main(spawner: Spawner) -> ! {
             }
             UiMode::Recording => Timer::after(Duration::from_millis(UI_REFRESH_MS)).await,
             UiMode::Saving => {
-                let samples_written = ui.samples_written;
+                let samples_written = ui.meter.samples_recorded as usize;
                 let save_stats =
-                    save_wav_to_sd(&volume_mgr, active_file_name.as_str(), &recording[..samples_written]);
-                write_sequence(&volume_mgr, next_sequence);
+                    save_pcm_mono_wav(&volume_mgr, active_file_name.as_str(), SAMPLE_RATE_HZ, &recording[..samples_written]);
+                write_current_sequence(&volume_mgr, next_sequence);
                 ui.set_done(active_file_name.as_str(), save_stats);
                 ui_dirty = true;
-                let kib_per_s = if save_stats.elapsed_ms == 0 {
-                    0
-                } else {
-                    ((u64::from(save_stats.data_bytes) * 1000) / save_stats.elapsed_ms) / 1024
-                };
+                let kib_per_s = kib_per_s(save_stats);
                 info!(
                     "saved {} mono samples to {} ({} bytes payload, {} bytes total, write={}ms, ~{} KiB/s, chunks={})",
                     samples_written,
@@ -392,131 +363,6 @@ fn decode_pcm16_stereo_peak(input: &[u8], output: &mut [i16]) -> usize {
     }
 
     count
-}
-
-fn current_sequence(volume_mgr: &cardputer_rs::sdcard::SdVolumeManager<'_>) -> u32 {
-    let volume = volume_mgr
-        .open_volume(VolumeIdx(0))
-        .expect("failed to open SD volume 0");
-    let root_dir = volume
-        .open_root_dir()
-        .expect("failed to open SD root directory");
-    read_next_sequence(&root_dir)
-}
-
-fn write_sequence(volume_mgr: &cardputer_rs::sdcard::SdVolumeManager<'_>, next: u32) {
-    let volume = volume_mgr
-        .open_volume(VolumeIdx(0))
-        .expect("failed to open SD volume 0");
-    let root_dir = volume
-        .open_root_dir()
-        .expect("failed to open SD root directory");
-    write_next_sequence(&root_dir, next);
-}
-
-fn read_next_sequence(
-    root_dir: &embedded_sdmmc::Directory<
-        '_,
-        SdFatCard<'_>,
-        cardputer_rs::sdcard::FixedTimeSource,
-        { cardputer_rs::sdcard::MAX_OPEN_DIRS },
-        { cardputer_rs::sdcard::MAX_OPEN_FILES },
-        { cardputer_rs::sdcard::MAX_OPEN_VOLUMES },
-    >,
-) -> u32 {
-    let file = match root_dir.open_file_in_dir(RECORD_SEQ_FILE, FileMode::ReadOnly) {
-        Ok(file) => file,
-        Err(_) => return 1,
-    };
-
-    let mut buf = [0u8; 16];
-    let len = match file.read(&mut buf) {
-        Ok(len) => len,
-        Err(_) => return 1,
-    };
-
-    parse_decimal_u32(&buf[..len]).unwrap_or(1).max(1)
-}
-
-fn write_next_sequence(
-    root_dir: &embedded_sdmmc::Directory<
-        '_,
-        SdFatCard<'_>,
-        cardputer_rs::sdcard::FixedTimeSource,
-        { cardputer_rs::sdcard::MAX_OPEN_DIRS },
-        { cardputer_rs::sdcard::MAX_OPEN_FILES },
-        { cardputer_rs::sdcard::MAX_OPEN_VOLUMES },
-    >,
-    next: u32,
-) {
-    let file = root_dir
-        .open_file_in_dir(RECORD_SEQ_FILE, FileMode::ReadWriteCreateOrTruncate)
-        .expect("failed to open sequence file");
-    let mut buf = String::<16>::new();
-    let _ = write!(buf, "{}", next);
-    file.write(buf.as_bytes())
-        .expect("failed to write sequence file");
-    file.flush().expect("failed to flush sequence file");
-}
-
-fn parse_decimal_u32(bytes: &[u8]) -> Option<u32> {
-    let mut value = 0u32;
-    let mut seen_digit = false;
-
-    for &byte in bytes {
-        if byte.is_ascii_digit() {
-            value = value.checked_mul(10)?.checked_add(u32::from(byte - b'0'))?;
-            seen_digit = true;
-        }
-    }
-
-    seen_digit.then_some(value)
-}
-
-fn build_record_file_name(sequence: u32) -> String<12> {
-    let mut name = String::<12>::new();
-    let _ = write!(name, "REC{:04}.WAV", sequence % 10_000);
-    name
-}
-
-fn save_wav_to_sd(
-    volume_mgr: &cardputer_rs::sdcard::SdVolumeManager<'_>,
-    file_name: &str,
-    samples: &[i16],
-) -> SaveStats {
-    let started = Instant::now();
-    let volume = volume_mgr
-        .open_volume(VolumeIdx(0))
-        .expect("failed to reopen SD volume 0");
-    let root_dir = volume
-        .open_root_dir()
-        .expect("failed to reopen SD root directory");
-    let wav_file = root_dir
-        .open_file_in_dir(file_name, FileMode::ReadWriteCreateOrTruncate)
-        .expect("failed to open WAV file");
-
-    let data_bytes = (samples.len() * 2) as u32;
-    let header = wav_header_pcm_mono_16bit(SAMPLE_RATE_HZ, data_bytes);
-    wav_file.write(&header).expect("failed to write WAV header");
-
-    let mut chunk_bytes = [0u8; 4096];
-    let mut chunks = 0usize;
-    for chunk in samples.chunks(chunk_bytes.len() / 2) {
-        for (sample, out) in chunk.iter().zip(chunk_bytes.chunks_exact_mut(2)) {
-            out.copy_from_slice(&sample.to_le_bytes());
-        }
-        wav_file
-            .write(&chunk_bytes[..chunk.len() * 2])
-            .expect("failed to append WAV data");
-        chunks += 1;
-    }
-
-    wav_file.flush().expect("failed to flush WAV file");
-    SaveStats {
-        data_bytes,
-        elapsed_ms: started.elapsed().as_millis(),
-        chunks,
-    }
 }
 
 fn draw_static_ui<D>(display: &mut D) -> Result<(), D::Error>
@@ -575,7 +421,7 @@ where
     let _ = write!(
         footer,
         "{} / {} s {}",
-        ui.samples_written / SAMPLE_RATE_HZ as usize,
+        ui.meter.samples_recorded as usize / SAMPLE_RATE_HZ as usize,
         RECORD_SECONDS as usize,
         match ui.mode {
             UiMode::Idle => "idle",
@@ -591,7 +437,7 @@ where
         peak_line,
         "{}% peak:{}",
         ui.progress_percent(),
-        ui.peak_abs
+        ui.meter.peak_abs
     );
     Text::new(&peak_line, Point::new(24, 122), body_style).draw(display)?;
 
@@ -655,12 +501,12 @@ where
     .into_styled(PrimitiveStyle::with_stroke(Rgb565::new(10, 22, 14), 1))
     .draw(display)?;
 
-    let scale = ui.peak_abs.max(1024) as i32;
+    let scale = ui.meter.peak_abs.max(1024) as i32;
     let stroke = PrimitiveStyle::with_stroke(Rgb565::YELLOW, 1);
 
     for x in 0..(WAVEFORM_WIDTH - 1) {
-        let s1 = ui.waveform[x] as i32;
-        let s2 = ui.waveform[x + 1] as i32;
+        let s1 = ui.meter.waveform[x] as i32;
+        let s2 = ui.meter.waveform[x + 1] as i32;
         let mut y1 = center_y - (s1 * ((WAVEFORM_HEIGHT / 2) - 2) / scale);
         let mut y2 = center_y - (s2 * ((WAVEFORM_HEIGHT / 2) - 2) / scale);
 

@@ -4,6 +4,7 @@ pub mod audio;
 pub mod board;
 pub mod display;
 pub mod keyboard;
+pub mod recording;
 pub mod sdcard;
 
 pub fn init_logging() {
