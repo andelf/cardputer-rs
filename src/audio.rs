@@ -67,6 +67,22 @@ where
         self.write_reg(RESET_REG00, 0x80)?;
         self.write_reg(CLK_MANAGER_REG01, 0xB5)?;
         self.write_reg(CLK_MANAGER_REG02, 0x18)?;
+        self.configure_i2s_16bit()?;
+        self.write_reg(SYSTEM_REG0D, 0x01)?;
+        self.write_reg(SYSTEM_REG12, 0x00)?;
+        self.write_reg(SYSTEM_REG13, 0x10)?;
+        self.write_reg(DAC_REG32, 0xBF)?;
+        self.write_reg(DAC_REG37, 0x08)?;
+
+        Ok(())
+    }
+
+    pub fn init_speaker_path_16khz(&mut self) -> Result<(), E> {
+        self.write_reg(RESET_REG00, 0x1F)?;
+        self.write_reg(RESET_REG00, 0x00)?;
+        self.write_reg(RESET_REG00, 0x80)?;
+        self.configure_clock_for_16khz_from_sclk()?;
+        self.configure_i2s_16bit()?;
         self.write_reg(SYSTEM_REG0D, 0x01)?;
         self.write_reg(SYSTEM_REG12, 0x00)?;
         self.write_reg(SYSTEM_REG13, 0x10)?;
