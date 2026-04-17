@@ -47,7 +47,7 @@ use log::info;
 use mipidsi08::{
     Builder,
     models::ST7789,
-    options::{Orientation, Rotation},
+    options::{ColorInversion, Orientation, Rotation},
 };
 
 const DISPLAY_WIDTH: u16 = 135;
@@ -197,6 +197,7 @@ async fn main(spawner: Spawner) -> ! {
         .display_size(DISPLAY_WIDTH, DISPLAY_HEIGHT)
         .display_offset(DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y)
         .orientation(Orientation::new().rotate(Rotation::Deg90))
+        .invert_colors(ColorInversion::Inverted)
         .reset_pin(rst)
         .init(&mut delay)
         .expect("failed to init ST7789 via mipidsi 0.8");
@@ -553,19 +554,19 @@ where
 
     display.clear(Rgb565::BLACK)?;
 
-    Rectangle::new(Point::new(8, 6), Size::new(224, 121))
+    Rectangle::new(Point::new(8, 4), Size::new(224, 127))
         .into_styled(frame_style)
         .draw(display)?;
 
-    Rectangle::new(Point::new(12, 14), Size::new(6, 100))
-        .into_styled(PrimitiveStyle::with_fill(Rgb565::GREEN))
+    Rectangle::new(Point::new(14, 12), Size::new(2, 108))
+        .into_styled(PrimitiveStyle::with_fill(Rgb565::new(18, 0, 31)))
         .draw(display)?;
 
     Text::new("Record To SD", Point::new(24, 28), title_style).draw(display)?;
     Line::new(Point::new(18, 58), Point::new(220, 58))
-        .into_styled(PrimitiveStyle::with_stroke(Rgb565::MAGENTA, 1))
+        .into_styled(PrimitiveStyle::with_stroke(Rgb565::new(22, 0, 28), 1))
         .draw(display)?;
-    Text::new("Speak near the mic", Point::new(24, 100), body_style).draw(display)?;
+    Text::new("Speak near the mic", Point::new(24, 98), body_style).draw(display)?;
 
     Ok(())
 }
@@ -583,7 +584,7 @@ where
     Rectangle::new(Point::new(24, 46), Size::new(180, 12))
         .into_styled(PrimitiveStyle::with_fill(Rgb565::new(1, 6, 8)))
         .draw(display)?;
-    Rectangle::new(Point::new(24, 108), Size::new(180, 20))
+    Rectangle::new(Point::new(24, 102), Size::new(180, 24))
         .into_styled(PrimitiveStyle::with_fill(Rgb565::BLACK))
         .draw(display)?;
 
@@ -603,7 +604,7 @@ where
             UiMode::Done => "saved",
         }
     );
-    Text::new(&footer, Point::new(24, 116), body_style).draw(display)?;
+    Text::new(&footer, Point::new(24, 112), body_style).draw(display)?;
 
     let mut peak_line = String::<64>::new();
     let _ = write!(
@@ -612,7 +613,7 @@ where
         ui.progress_percent(),
         ui.peak_abs
     );
-    Text::new(&peak_line, Point::new(24, 126), body_style).draw(display)?;
+    Text::new(&peak_line, Point::new(24, 122), body_style).draw(display)?;
 
     if ui.mode == UiMode::Idle {
         clear_waveform(display)

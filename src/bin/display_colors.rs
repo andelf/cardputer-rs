@@ -31,7 +31,7 @@ use log::info;
 use mipidsi08::{
     Builder,
     models::ST7789,
-    options::{Orientation, Rotation},
+    options::{ColorInversion, Orientation, Rotation},
 };
 
 const DISPLAY_WIDTH: u16 = 135;
@@ -82,6 +82,7 @@ async fn main(spawner: Spawner) -> ! {
         .display_size(DISPLAY_WIDTH, DISPLAY_HEIGHT)
         .display_offset(DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y)
         .orientation(Orientation::new().rotate(Rotation::Deg90))
+        .invert_colors(ColorInversion::Inverted)
         .reset_pin(rst)
         .init(&mut delay)
         .expect("failed to init ST7789 via mipidsi 0.8");
