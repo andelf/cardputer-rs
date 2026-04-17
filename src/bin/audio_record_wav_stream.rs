@@ -171,10 +171,11 @@ impl UiState {
         } else {
             ((u64::from(stats.data_bytes) * 1000) / stats.elapsed_ms) / 1024
         };
+        let data_size = format_bytes_short(stats.data_bytes);
         let _ = write!(
             self.stats_line,
-            "{} B @ {} KiB/s",
-            stats.data_bytes,
+            "{} @ {} KiB/s",
+            data_size,
             kib_per_s
         );
         self.footer_line.clear();
@@ -446,9 +447,10 @@ async fn main(spawner: Spawner) -> ! {
             UiMode::Saving => {
                 if let Some(stats) = SAVE_DONE.try_take() {
                     ui.set_done(stats);
+                    let data_size = format_bytes_short(stats.data_bytes);
                     info!(
-                        "saved {} bytes in {} ms using {} chunks",
-                        stats.data_bytes,
+                        "saved {} in {} ms using {} chunks",
+                        data_size,
                         stats.elapsed_ms,
                         stats.chunks
                     );
@@ -640,6 +642,24 @@ fn build_record_file_name(sequence: u32) -> String<12> {
     let mut name = String::<12>::new();
     let _ = write!(name, "REC{:04}.WAV", sequence % 10_000);
     name
+}
+
+fn format_bytes_short(bytes: u32) -> String<16> {
+    let mut text = String::<16>::new();
+
+    if bytes < 1024 {
+        let _ = write!(text, "{} B", bytes);
+    } else if bytes < 1024 * 1024 {
+        let whole = bytes / 1024;
+        let frac = ((bytes % 1024) * 10) / 1024;
+        let _ = write!(text, "{}.{} KiB", whole, frac);
+    } else {
+        let whole = bytes / (1024 * 1024);
+        let frac = ((bytes % (1024 * 1024)) * 10) / (1024 * 1024);
+        let _ = write!(text, "{}.{} MiB", whole, frac);
+    }
+
+    text
 }
 
 fn buffer_mut(idx: u8) -> &'static mut [i16; BUFFER_SAMPLES] {
