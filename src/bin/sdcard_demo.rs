@@ -8,11 +8,11 @@
 use cardputer_rs::{
     board::pins,
     init_logging,
-    sdcard::{FixedTimeSource, sd_spi_config},
+    sdcard::{SdFatCard, SdSpiDevice, SdVolumeManager, new_volume_manager, sd_spi_config},
 };
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
-use embedded_sdmmc::{Mode as FileMode, SdCard, VolumeIdx, VolumeManager};
+use embedded_sdmmc::{Mode as FileMode, VolumeIdx};
 use esp_backtrace as _;
 use esp_hal::{
     Blocking,
@@ -26,9 +26,6 @@ use log::{error, info};
 
 // Required by the esp-idf bootloader image format.
 esp_bootloader_esp_idf::esp_app_desc!();
-
-type SdSpiDevice<'a> = embedded_hal_bus::spi::ExclusiveDevice<Spi<'a, Blocking>, Output<'a>, Delay>;
-type SdVolumeManager<'a> = VolumeManager<SdCard<SdSpiDevice<'a>, Delay>, FixedTimeSource, 4, 4, 1>;
 
 #[allow(
     clippy::large_stack_frames,
@@ -53,11 +50,10 @@ async fn main(spawner: Spawner) -> ! {
         .with_miso(peripherals.GPIO39);
 
     let sd_cs = Output::new(peripherals.GPIO12, Level::High, OutputConfig::default());
-    let delay = Delay::new();
-    let spi_device = embedded_hal_bus::spi::ExclusiveDevice::new(spi, sd_cs, delay)
+    let spi_device = SdSpiDevice::new(spi, sd_cs, Delay::new())
         .expect("failed to build exclusive SPI device for SD");
 
-    let sdcard = SdCard::new(spi_device, Delay::new());
+    let sdcard: SdFatCard<'_> = embedded_sdmmc::SdCard::new(spi_device, Delay::new());
 
     info!(
         "starting SD FAT32 demo on SPI pins cs={} mosi={} miso={} clk={}",
@@ -79,8 +75,7 @@ async fn main(spawner: Spawner) -> ! {
 
     info!("SD card detected, size={} bytes", card_size);
 
-    let volume_mgr: SdVolumeManager<'_> =
-        VolumeManager::new_with_limits(sdcard, FixedTimeSource, 0xAA00_0000);
+    let volume_mgr: SdVolumeManager<'_> = new_volume_manager(sdcard);
 
     run_demo(&volume_mgr);
 
