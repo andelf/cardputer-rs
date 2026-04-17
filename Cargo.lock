@@ -78,6 +78,7 @@ dependencies = [
  "esp-rtos",
  "heapless 0.8.0",
  "log",
+ "micromath",
  "mipidsi 0.10.0",
  "mipidsi 0.8.0",
  "static_cell",

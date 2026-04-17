@@ -56,6 +56,7 @@ pub struct SdParts {
 
 pub struct AudioParts {
     pub i2s0: peripherals::I2S0<'static>,
+    pub i2s1: peripherals::I2S1<'static>,
     pub dma_ch0: peripherals::DMA_CH0<'static>,
     pub bclk: peripherals::GPIO41<'static>,
     pub ws: peripherals::GPIO43<'static>,
@@ -140,6 +141,7 @@ impl Board {
 
         let audio = AudioParts {
             i2s0: peripherals.I2S0,
+            i2s1: peripherals.I2S1,
             dma_ch0: peripherals.DMA_CH0,
             bclk: peripherals.GPIO41,
             ws: peripherals.GPIO43,
