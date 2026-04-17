@@ -127,7 +127,7 @@ impl UiState {
             footer_line: String::new(),
         };
         let _ = this.stats_line.push_str("Press Enter to start");
-        let _ = this.footer_line.push_str("Streaming double buffer");
+        let _ = this.footer_line.push_str("2buf stream writer");
         this
     }
 
@@ -142,7 +142,7 @@ impl UiState {
         self.stats_line.clear();
         let _ = self.stats_line.push_str("Recording... Enter to stop");
         self.footer_line.clear();
-        let _ = self.footer_line.push_str("Writer task armed");
+        let _ = self.footer_line.push_str("Streaming to WAV");
     }
 
     fn push_samples(&mut self, pcm: &[i16]) {
@@ -173,14 +173,14 @@ impl UiState {
         };
         let _ = write!(
             self.stats_line,
-            "Saved {} ms @ {} KiB/s",
-            stats.elapsed_ms,
+            "{} B @ {} KiB/s",
+            stats.data_bytes,
             kib_per_s
         );
         self.footer_line.clear();
         let _ = write!(
             self.footer_line,
-            "{} chunks, Enter to record again",
+            "{} chunks, Enter again",
             stats.chunks
         );
     }
@@ -284,9 +284,6 @@ async fn main(spawner: Spawner) -> ! {
         .with_ws(peripherals.GPIO43)
         .with_din(peripherals.GPIO46)
         .build(rx_descriptors);
-    let mut transfer = i2s_rx
-        .read_dma_circular(&mut rx_buffer)
-        .expect("failed to start circular I2S RX DMA");
 
     info!(
         "audio wav stream ui ready, keyboard int={} i2s rx_din={} sd cs={}",
@@ -301,9 +298,6 @@ async fn main(spawner: Spawner) -> ! {
 
     let mut raw = [0u8; DMA_RX_BYTES];
     let mut pcm = [0i16; DMA_RX_BYTES / 4];
-    let mut current_idx = 0u8;
-    let mut current_fill = 0usize;
-    let mut stop_requested = false;
     let mut ui_dirty = false;
 
     loop {
@@ -322,19 +316,117 @@ async fn main(spawner: Spawner) -> ! {
                             file_name: file_name.clone(),
                             next_sequence,
                         });
-                        current_idx = FREE_BUFFERS.receive().await;
-                        current_fill = 0;
-                        stop_requested = false;
                         ui.reset_for_recording(file_name.as_str());
                         ui_dirty = true;
                         info!("recording started: {}", file_name);
+
+                        draw_dynamic_ui(&mut display, &ui)
+                            .expect("failed to draw recording start UI");
+                        ui_dirty = false;
+
+                        while keyboard
+                            .poll_event()
+                            .expect("failed to drain start key events")
+                            .is_some()
+                        {}
+
+                        let mut transfer = i2s_rx
+                            .read_dma_circular(&mut rx_buffer)
+                            .expect("failed to start circular I2S RX DMA");
+
+                        let available = transfer.available().unwrap_or(0);
+                        if available > 0 {
+                            let to_drop = available.min(raw.len());
+                            let _ = transfer
+                                .pop(&mut raw[..to_drop])
+                                .expect("failed to flush pre-roll I2S samples");
+                        }
+
+                        let mut current_idx = FREE_BUFFERS.receive().await;
+                        let mut current_fill = 0usize;
+
+                        loop {
+                            let mut stop_requested = false;
+                            while let Some(event) =
+                                keyboard.poll_event().expect("keyboard poll failed")
+                            {
+                                if event.pressed
+                                    && event.key == Key::Special(SpecialKey::Enter)
+                                {
+                                    stop_requested = true;
+                                    break;
+                                }
+                            }
+
+                            let available = transfer.available().unwrap_or(0);
+                            if available > 0 {
+                                let popped = transfer
+                                    .pop(&mut raw[..available])
+                                    .expect("failed to pop I2S samples");
+                                let sample_count =
+                                    decode_pcm16_stereo_peak(&raw[..popped], &mut pcm);
+
+                                let mut src_offset = 0usize;
+                                while src_offset < sample_count {
+                                    let remaining_buf = BUFFER_SAMPLES - current_fill;
+                                    let to_copy = (sample_count - src_offset).min(remaining_buf);
+
+                                    let dst = buffer_mut(current_idx);
+                                    dst[current_fill..current_fill + to_copy]
+                                        .copy_from_slice(
+                                            &pcm[src_offset..src_offset + to_copy],
+                                        );
+                                    ui.push_samples(&pcm[src_offset..src_offset + to_copy]);
+
+                                    current_fill += to_copy;
+                                    src_offset += to_copy;
+
+                                    if current_fill == BUFFER_SAMPLES {
+                                        FILLED_BUFFERS
+                                            .send(WriterMsg::Data {
+                                                buffer_idx: current_idx,
+                                                sample_len: current_fill,
+                                            })
+                                            .await;
+                                        current_idx = FREE_BUFFERS.receive().await;
+                                        current_fill = 0;
+                                    }
+                                }
+
+                                draw_dynamic_ui(&mut display, &ui)
+                                    .expect("failed to redraw recording UI");
+                            }
+
+                            if stop_requested {
+                                break;
+                            }
+
+                            Timer::after(Duration::from_millis(2)).await;
+                        }
+
+                        if current_fill > 0 {
+                            FILLED_BUFFERS
+                                .send(WriterMsg::Data {
+                                    buffer_idx: current_idx,
+                                    sample_len: current_fill,
+                                })
+                                .await;
+                        } else {
+                            FREE_BUFFERS.send(current_idx).await;
+                        }
+
+                        FILLED_BUFFERS.send(WriterMsg::Finish).await;
+                        ui.set_saving();
+                        ui_dirty = true;
+                        info!(
+                            "recording finished, saving to SD after {} samples",
+                            ui.samples_recorded
+                        );
                     }
                     UiMode::Recording => {
-                        stop_requested = true;
                         ui.stats_line.clear();
                         let _ = ui.stats_line.push_str("Stopping...");
                         ui_dirty = true;
-                        info!("recording stop requested");
                     }
                     UiMode::Saving => {}
                 },
@@ -350,72 +442,7 @@ async fn main(spawner: Spawner) -> ! {
                 }
                 Timer::after(Duration::from_millis(15)).await;
             }
-            UiMode::Recording => {
-                let available = transfer.available().unwrap_or(0);
-                if available == 0 {
-                    if ui_dirty {
-                        draw_dynamic_ui(&mut display, &ui).expect("failed to redraw recording UI");
-                        ui_dirty = false;
-                    }
-                    Timer::after(Duration::from_millis(2)).await;
-                    continue;
-                }
-
-                let popped = transfer
-                    .pop(&mut raw[..available])
-                    .expect("failed to pop I2S samples");
-                let sample_count = decode_pcm16_stereo_peak(&raw[..popped], &mut pcm);
-
-                let mut src_offset = 0usize;
-                while src_offset < sample_count {
-                    let remaining_buf = BUFFER_SAMPLES - current_fill;
-                    let to_copy = (sample_count - src_offset).min(remaining_buf);
-
-                    let dst = buffer_mut(current_idx);
-                    dst[current_fill..current_fill + to_copy]
-                        .copy_from_slice(&pcm[src_offset..src_offset + to_copy]);
-                    ui.push_samples(&pcm[src_offset..src_offset + to_copy]);
-
-                    current_fill += to_copy;
-                    src_offset += to_copy;
-
-                    if current_fill == BUFFER_SAMPLES {
-                        FILLED_BUFFERS
-                            .send(WriterMsg::Data {
-                                buffer_idx: current_idx,
-                                sample_len: current_fill,
-                            })
-                            .await;
-                        current_idx = FREE_BUFFERS.receive().await;
-                        current_fill = 0;
-                    }
-                }
-
-                if stop_requested {
-                    if current_fill > 0 {
-                        FILLED_BUFFERS
-                            .send(WriterMsg::Data {
-                                buffer_idx: current_idx,
-                                sample_len: current_fill,
-                            })
-                            .await;
-                    } else {
-                        FREE_BUFFERS.send(current_idx).await;
-                    }
-
-                    FILLED_BUFFERS.send(WriterMsg::Finish).await;
-                    ui.set_saving();
-                    ui_dirty = true;
-                    info!("recording finished, saving to SD");
-                } else {
-                    ui_dirty = true;
-                }
-
-                if ui_dirty {
-                    draw_dynamic_ui(&mut display, &ui).expect("failed to redraw recording UI");
-                    ui_dirty = false;
-                }
-            }
+            UiMode::Recording => Timer::after(Duration::from_millis(15)).await,
             UiMode::Saving => {
                 if let Some(stats) = SAVE_DONE.try_take() {
                     ui.set_done(stats);
@@ -670,7 +697,7 @@ where
     Rectangle::new(Point::new(24, 46), Size::new(180, 12))
         .into_styled(PrimitiveStyle::with_fill(Rgb565::new(1, 6, 8)))
         .draw(display)?;
-    Rectangle::new(Point::new(24, 108), Size::new(180, 14))
+    Rectangle::new(Point::new(24, 106), Size::new(180, 18))
         .into_styled(PrimitiveStyle::with_fill(Rgb565::BLACK))
         .draw(display)?;
 
@@ -686,8 +713,8 @@ where
         ui.peak_abs
     );
     Text::new(&line, Point::new(24, 56), status_style).draw(display)?;
-    Text::new(&ui.stats_line, Point::new(24, 114), body_style).draw(display)?;
-    Text::new(&ui.footer_line, Point::new(24, 124), body_style).draw(display)?;
+    Text::new(&ui.stats_line, Point::new(24, 112), body_style).draw(display)?;
+    Text::new(&ui.footer_line, Point::new(24, 122), body_style).draw(display)?;
 
     draw_waveform(display, ui)
 }
