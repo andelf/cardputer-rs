@@ -30,7 +30,7 @@ async fn main(spawner: Spawner) -> ! {
     let _ = spawner;
 
     loop {
-        board.backlight.toggle();
+        board.display.backlight.toggle();
         info!("backlight blink heartbeat");
         Timer::after(Duration::from_millis(500)).await;
     }

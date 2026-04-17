@@ -7,8 +7,12 @@
 
 use core::fmt::Write;
 
-use cardputer_rs::{audio::Es8311, board::pins, init_logging};
-use display_interface_spi::SPIInterface;
+use cardputer_rs::{
+    audio::Es8311,
+    board::pins,
+    display::build_cardputer_display,
+    init_logging,
+};
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use embedded_graphics::{
@@ -18,7 +22,6 @@ use embedded_graphics::{
     primitives::{Line, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
     text::Text,
 };
-use embedded_hal_bus::spi::ExclusiveDevice;
 use esp_backtrace as _;
 use esp_hal::{
     Blocking,
@@ -37,16 +40,6 @@ use esp_hal::{
 };
 use heapless::String;
 use log::info;
-use mipidsi08::{
-    Builder,
-    models::ST7789,
-    options::{ColorInversion, Orientation, Rotation},
-};
-
-const DISPLAY_WIDTH: u16 = 135;
-const DISPLAY_HEIGHT: u16 = 240;
-const DISPLAY_OFFSET_X: u16 = 52;
-const DISPLAY_OFFSET_Y: u16 = 40;
 const SAMPLE_RATE_HZ: u32 = 16_000;
 const WAVEFORM_WIDTH: usize = 200;
 const WAVEFORM_TOP: i32 = 80;
@@ -121,19 +114,17 @@ async fn main(spawner: Spawner) -> ! {
     .with_sck(peripherals.GPIO36)
     .with_mosi(peripherals.GPIO35);
 
-    let spi_device = ExclusiveDevice::new_no_delay(spi, cs)
-        .expect("failed to build exclusive SPI device");
-    let di = SPIInterface::new(spi_device, dc);
-
     let mut delay = Delay::new();
-    let mut display = Builder::new(ST7789, di)
-        .display_size(DISPLAY_WIDTH, DISPLAY_HEIGHT)
-        .display_offset(DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y)
-        .orientation(Orientation::new().rotate(Rotation::Deg90))
-        .invert_colors(ColorInversion::Inverted)
-        .reset_pin(rst)
-        .init(&mut delay)
-        .expect("failed to init ST7789 via mipidsi 0.8");
+    let mut display_buf = [0u8; 512];
+    let mut display = build_cardputer_display(
+        spi,
+        dc,
+        cs,
+        rst,
+        &mut display_buf,
+        &mut delay,
+    )
+    .expect("failed to init shared Cardputer display");
 
     let i2c_config = I2cConfig::default().with_frequency(Rate::from_khz(100));
     let i2c = I2c::new(peripherals.I2C0, i2c_config)

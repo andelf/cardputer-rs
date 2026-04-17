@@ -10,12 +10,12 @@ use core::fmt::Write;
 use cardputer_rs::{
     audio::{Es8311, WAV_HEADER_LEN},
     board::{Board, pins},
+    display::build_cardputer_display,
     init_logging,
     keyboard::{Key, SpecialKey, Tca8418Keyboard},
     recording::{SaveStats, WaveformState, build_record_file_name, kib_per_s, read_current_sequence, save_pcm_mono_wav, write_current_sequence},
     sdcard::{SdFatCard, SdSpiDevice, new_volume_manager},
 };
-use display_interface_spi::SPIInterface;
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use embedded_graphics::{
@@ -25,7 +25,6 @@ use embedded_graphics::{
     primitives::{Line, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
     text::Text,
 };
-use embedded_hal_bus::spi::ExclusiveDevice;
 use esp_backtrace as _;
 use esp_hal::{
     delay::Delay,
@@ -35,16 +34,6 @@ use esp_hal::{
 };
 use heapless::String;
 use log::info;
-use mipidsi08::{
-    Builder,
-    models::ST7789,
-    options::{ColorInversion, Orientation, Rotation},
-};
-
-const DISPLAY_WIDTH: u16 = 135;
-const DISPLAY_HEIGHT: u16 = 240;
-const DISPLAY_OFFSET_X: u16 = 52;
-const DISPLAY_OFFSET_Y: u16 = 40;
 const SAMPLE_RATE_HZ: u32 = 16_000;
 const RECORD_SECONDS: u32 = 5;
 const TARGET_SAMPLES: usize = (SAMPLE_RATE_HZ as usize) * (RECORD_SECONDS as usize);
@@ -151,18 +140,16 @@ async fn main(spawner: Spawner) -> ! {
         ..
     } = audio;
 
-    let lcd_device = ExclusiveDevice::new_no_delay(lcd_spi, cs)
-        .expect("failed to build exclusive LCD SPI device");
-    let di = SPIInterface::new(lcd_device, dc);
-
-    let mut display = Builder::new(ST7789, di)
-        .display_size(DISPLAY_WIDTH, DISPLAY_HEIGHT)
-        .display_offset(DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y)
-        .orientation(Orientation::new().rotate(Rotation::Deg90))
-        .invert_colors(ColorInversion::Inverted)
-        .reset_pin(rst)
-        .init(&mut delay)
-        .expect("failed to init ST7789 via mipidsi 0.8");
+    let mut display_buf = [0u8; 512];
+    let mut display = build_cardputer_display(
+        lcd_spi,
+        dc,
+        cs,
+        rst,
+        &mut display_buf,
+        &mut delay,
+    )
+    .expect("failed to init shared Cardputer display");
 
     let mut codec = Es8311::new(i2c);
     codec
