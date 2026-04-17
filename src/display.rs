@@ -1,9 +1,5 @@
 use display_interface_spi::SPIInterface;
-use embedded_hal::{
-    delay::DelayNs,
-    digital::OutputPin,
-    spi::SpiBus,
-};
+use embedded_hal::{delay::DelayNs, digital::OutputPin, spi::SpiBus};
 use embedded_hal_bus::spi::ExclusiveDevice;
 use mipidsi08::{
     Builder, Display,
@@ -17,8 +13,11 @@ pub const LCD_HEIGHT: u16 = 240;
 pub const LCD_OFFSET_X: u16 = 52;
 pub const LCD_OFFSET_Y: u16 = 40;
 
-pub type CardputerDisplay<SPI, DC, CS, RST> =
-    Display<SPIInterface<ExclusiveDevice<SPI, CS, embedded_hal_bus::spi::NoDelay>, DC>, ST7789, RST>;
+pub type CardputerDisplay<SPI, DC, CS, RST> = Display<
+    SPIInterface<ExclusiveDevice<SPI, CS, embedded_hal_bus::spi::NoDelay>, DC>,
+    ST7789,
+    RST,
+>;
 
 pub fn build_cardputer_display<SPI, DC, CS, RST, DELAY>(
     spi: SPI,

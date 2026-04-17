@@ -7,16 +7,11 @@
 
 use core::fmt::Write;
 
-use cardputer_rs::{
-    audio::Es8311,
-    board::pins,
-    display::build_cardputer_display,
-    init_logging,
-};
+use cardputer_rs::{audio::Es8311, board::pins, display::build_cardputer_display, init_logging};
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use embedded_graphics::{
-    mono_font::{MonoTextStyle, ascii::FONT_10X20, ascii::FONT_6X10},
+    mono_font::{MonoTextStyle, ascii::FONT_6X10, ascii::FONT_10X20},
     pixelcolor::Rgb565,
     prelude::*,
     primitives::{Line, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
@@ -94,11 +89,7 @@ async fn main(spawner: Spawner) -> ! {
     esp_rtos::start(timg0.timer0);
 
     let _spawner = spawner;
-    let _backlight = Output::new(
-        peripherals.GPIO38,
-        Level::High,
-        OutputConfig::default(),
-    );
+    let _backlight = Output::new(peripherals.GPIO38, Level::High, OutputConfig::default());
 
     let rst = Output::new(peripherals.GPIO33, Level::High, OutputConfig::default());
     let dc = Output::new(peripherals.GPIO34, Level::Low, OutputConfig::default());
@@ -116,15 +107,8 @@ async fn main(spawner: Spawner) -> ! {
 
     let mut delay = Delay::new();
     let mut display_buf = [0u8; 512];
-    let mut display = build_cardputer_display(
-        spi,
-        dc,
-        cs,
-        rst,
-        &mut display_buf,
-        &mut delay,
-    )
-    .expect("failed to init shared Cardputer display");
+    let mut display = build_cardputer_display(spi, dc, cs, rst, &mut display_buf, &mut delay)
+        .expect("failed to init shared Cardputer display");
 
     let i2c_config = I2cConfig::default().with_frequency(Rate::from_khz(100));
     let i2c = I2c::new(peripherals.I2C0, i2c_config)
@@ -268,12 +252,7 @@ where
         .draw(display)?;
 
     let mut line = String::<64>::new();
-    let _ = write!(
-        line,
-        "16k newest:{} peak:{}",
-        ui.newest_sample,
-        ui.peak_abs
-    );
+    let _ = write!(line, "16k newest:{} peak:{}", ui.newest_sample, ui.peak_abs);
     Text::new(&line, Point::new(24, 62), status_style).draw(display)?;
 
     draw_waveform(display, ui)

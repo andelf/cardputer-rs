@@ -13,13 +13,16 @@ use cardputer_rs::{
     display::build_cardputer_display,
     init_logging,
     keyboard::{Key, SpecialKey, Tca8418Keyboard},
-    recording::{SaveStats, WaveformState, build_record_file_name, kib_per_s, read_current_sequence, save_pcm_mono_wav, write_current_sequence},
+    recording::{
+        SaveStats, WaveformState, build_record_file_name, kib_per_s, read_current_sequence,
+        save_pcm_mono_wav, write_current_sequence,
+    },
     sdcard::{SdFatCard, SdSpiDevice, new_volume_manager},
 };
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use embedded_graphics::{
-    mono_font::{MonoTextStyle, ascii::FONT_10X20, ascii::FONT_6X10},
+    mono_font::{MonoTextStyle, ascii::FONT_6X10, ascii::FONT_10X20},
     pixelcolor::Rgb565,
     prelude::*,
     primitives::{Line, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
@@ -130,7 +133,10 @@ async fn main(spawner: Spawner) -> ! {
         cs,
         spi: lcd_spi,
     } = display;
-    let cardputer_rs::board::SdParts { spi: sd_spi, cs: sd_cs } = sd;
+    let cardputer_rs::board::SdParts {
+        spi: sd_spi,
+        cs: sd_cs,
+    } = sd;
     let cardputer_rs::board::AudioParts {
         i2s0,
         dma_ch0,
@@ -141,15 +147,8 @@ async fn main(spawner: Spawner) -> ! {
     } = audio;
 
     let mut display_buf = [0u8; 512];
-    let mut display = build_cardputer_display(
-        lcd_spi,
-        dc,
-        cs,
-        rst,
-        &mut display_buf,
-        &mut delay,
-    )
-    .expect("failed to init shared Cardputer display");
+    let mut display = build_cardputer_display(lcd_spi, dc, cs, rst, &mut display_buf, &mut delay)
+        .expect("failed to init shared Cardputer display");
 
     let mut codec = Es8311::new(i2c);
     codec
@@ -257,8 +256,7 @@ async fn main(spawner: Spawner) -> ! {
                                 while let Some(event) =
                                     keyboard.poll_event().expect("keyboard poll failed")
                                 {
-                                    if event.pressed
-                                        && event.key == Key::Special(SpecialKey::Enter)
+                                    if event.pressed && event.key == Key::Special(SpecialKey::Enter)
                                     {
                                         stop_requested = true;
                                         break;
@@ -272,16 +270,13 @@ async fn main(spawner: Spawner) -> ! {
                                         .expect("failed to pop I2S samples");
                                     let sample_count =
                                         decode_pcm16_stereo_peak(&raw[..popped], &mut pcm);
-                                    let remaining =
-                                        TARGET_SAMPLES.saturating_sub(
-                                            ui.meter.samples_recorded as usize
-                                        );
+                                    let remaining = TARGET_SAMPLES
+                                        .saturating_sub(ui.meter.samples_recorded as usize);
                                     let write_count = sample_count.min(remaining);
                                     if write_count > 0 {
                                         let start = ui.meter.samples_recorded as usize;
                                         let end = start + write_count;
-                                        recording[start..end]
-                                            .copy_from_slice(&pcm[..write_count]);
+                                        recording[start..end].copy_from_slice(&pcm[..write_count]);
                                         ui.push_samples(&pcm[..write_count]);
                                         draw_dynamic_ui(&mut display, &ui)
                                             .expect("failed to update recording UI");
@@ -310,8 +305,12 @@ async fn main(spawner: Spawner) -> ! {
             UiMode::Recording => Timer::after(Duration::from_millis(UI_REFRESH_MS)).await,
             UiMode::Saving => {
                 let samples_written = ui.meter.samples_recorded as usize;
-                let save_stats =
-                    save_pcm_mono_wav(&volume_mgr, active_file_name.as_str(), SAMPLE_RATE_HZ, &recording[..samples_written]);
+                let save_stats = save_pcm_mono_wav(
+                    &volume_mgr,
+                    active_file_name.as_str(),
+                    SAMPLE_RATE_HZ,
+                    &recording[..samples_written],
+                );
                 write_current_sequence(&volume_mgr, next_sequence);
                 ui.set_done(active_file_name.as_str(), save_stats);
                 ui_dirty = true;
@@ -454,7 +453,10 @@ where
 
     Line::new(
         Point::new(20, WAVEFORM_TOP + WAVEFORM_HEIGHT / 2),
-        Point::new(20 + WAVEFORM_WIDTH as i32 - 1, WAVEFORM_TOP + WAVEFORM_HEIGHT / 2),
+        Point::new(
+            20 + WAVEFORM_WIDTH as i32 - 1,
+            WAVEFORM_TOP + WAVEFORM_HEIGHT / 2,
+        ),
     )
     .into_styled(PrimitiveStyle::with_stroke(Rgb565::new(10, 22, 14), 1))
     .draw(display)

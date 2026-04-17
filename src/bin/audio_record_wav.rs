@@ -12,13 +12,16 @@ use cardputer_rs::{
     board::{Board, pins},
     display::build_cardputer_display,
     init_logging,
-    recording::{WaveformState, build_record_file_name, kib_per_s, read_next_sequence, save_pcm_mono_wav, write_next_sequence},
+    recording::{
+        WaveformState, build_record_file_name, kib_per_s, read_next_sequence, save_pcm_mono_wav,
+        write_next_sequence,
+    },
     sdcard::{SdFatCard, SdSpiDevice, new_volume_manager},
 };
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use embedded_graphics::{
-    mono_font::{MonoTextStyle, ascii::FONT_10X20, ascii::FONT_6X10},
+    mono_font::{MonoTextStyle, ascii::FONT_6X10, ascii::FONT_10X20},
     pixelcolor::Rgb565,
     prelude::*,
     primitives::{Line, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
@@ -96,7 +99,10 @@ async fn main(spawner: Spawner) -> ! {
         cs,
         spi: lcd_spi,
     } = display;
-    let cardputer_rs::board::SdParts { spi: sd_spi, cs: sd_cs } = sd;
+    let cardputer_rs::board::SdParts {
+        spi: sd_spi,
+        cs: sd_cs,
+    } = sd;
     let cardputer_rs::board::AudioParts {
         i2s0,
         dma_ch0,
@@ -107,15 +113,8 @@ async fn main(spawner: Spawner) -> ! {
     } = audio;
 
     let mut display_buf = [0u8; 512];
-    let mut display = build_cardputer_display(
-        lcd_spi,
-        dc,
-        cs,
-        rst,
-        &mut display_buf,
-        &mut delay,
-    )
-    .expect("failed to init shared Cardputer display");
+    let mut display = build_cardputer_display(lcd_spi, dc, cs, rst, &mut display_buf, &mut delay)
+        .expect("failed to init shared Cardputer display");
 
     let mut codec = Es8311::new(i2c);
     codec
@@ -131,7 +130,9 @@ async fn main(spawner: Spawner) -> ! {
     let volume = volume_mgr
         .open_volume(VolumeIdx(0))
         .expect("failed to open SD volume 0");
-    let root_dir = volume.open_root_dir().expect("failed to open SD root directory");
+    let root_dir = volume
+        .open_root_dir()
+        .expect("failed to open SD root directory");
     let sequence = read_next_sequence(&root_dir);
     let file_name = build_record_file_name(sequence);
     write_next_sequence(&root_dir, sequence + 1);
@@ -177,7 +178,9 @@ async fn main(spawner: Spawner) -> ! {
     );
 
     let mut ui = RecordUi::new();
-    ui.file_name.push_str(file_name.as_str()).expect("filename too long");
+    ui.file_name
+        .push_str(file_name.as_str())
+        .expect("filename too long");
     let recording = unsafe { &mut *core::ptr::addr_of_mut!(RECORDING_PCM) };
     let mut raw = [0u8; DMA_RX_BYTES];
     let mut pcm = [0i16; DMA_RX_BYTES / 4];

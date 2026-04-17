@@ -87,10 +87,7 @@ async fn main(spawner: Spawner) -> ! {
     if found_count == 0 {
         esp_println::println!("No I2C devices acknowledged on GPIO8/GPIO9");
     } else {
-        esp_println::println!(
-            "I2C scan complete, {} device(s) responded",
-            found_count
-        );
+        esp_println::println!("I2C scan complete, {} device(s) responded", found_count);
     }
 
     loop {

@@ -25,6 +25,28 @@ const ADC_REG1C: u8 = 0x1C;
 const DAC_REG32: u8 = 0x32;
 const DAC_REG37: u8 = 0x37;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WavFormat {
+    pub audio_format: u16,
+    pub channels: u16,
+    pub sample_rate_hz: u32,
+    pub byte_rate: u32,
+    pub block_align: u16,
+    pub bits_per_sample: u16,
+    pub data_offset: u32,
+    pub data_bytes: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WavParseError {
+    TooShort,
+    InvalidRiff,
+    InvalidWave,
+    MissingFmt,
+    MissingData,
+    InvalidChunk,
+}
+
 pub struct Es8311<I2C> {
     i2c: I2C,
 }
@@ -150,10 +172,7 @@ where
     }
 }
 
-pub fn wav_header_pcm_mono_16bit(
-    sample_rate_hz: u32,
-    data_bytes: u32,
-) -> [u8; WAV_HEADER_LEN] {
+pub fn wav_header_pcm_mono_16bit(sample_rate_hz: u32, data_bytes: u32) -> [u8; WAV_HEADER_LEN] {
     let mut header = [0u8; WAV_HEADER_LEN];
     let riff_size = 36 + data_bytes;
     let byte_rate = sample_rate_hz * 2;
@@ -175,4 +194,73 @@ pub fn wav_header_pcm_mono_16bit(
     header[40..44].copy_from_slice(&data_bytes.to_le_bytes());
 
     header
+}
+
+pub fn parse_wav_header(bytes: &[u8]) -> Result<WavFormat, WavParseError> {
+    if bytes.len() < 12 {
+        return Err(WavParseError::TooShort);
+    }
+
+    if &bytes[0..4] != b"RIFF" {
+        return Err(WavParseError::InvalidRiff);
+    }
+
+    if &bytes[8..12] != b"WAVE" {
+        return Err(WavParseError::InvalidWave);
+    }
+
+    let mut offset = 12usize;
+    let mut fmt = None;
+    let mut data = None;
+
+    while offset + 8 <= bytes.len() {
+        let chunk_id = &bytes[offset..offset + 4];
+        let chunk_len =
+            u32::from_le_bytes(bytes[offset + 4..offset + 8].try_into().unwrap()) as usize;
+        offset += 8;
+
+        if chunk_id == b"data" {
+            data = Some((offset as u32, chunk_len as u32));
+            break;
+        }
+
+        if offset + chunk_len > bytes.len() {
+            return Err(WavParseError::InvalidChunk);
+        }
+
+        match chunk_id {
+            b"fmt " => {
+                if chunk_len < 16 {
+                    return Err(WavParseError::InvalidChunk);
+                }
+                let payload = &bytes[offset..offset + chunk_len];
+                fmt = Some((
+                    u16::from_le_bytes(payload[0..2].try_into().unwrap()),
+                    u16::from_le_bytes(payload[2..4].try_into().unwrap()),
+                    u32::from_le_bytes(payload[4..8].try_into().unwrap()),
+                    u32::from_le_bytes(payload[8..12].try_into().unwrap()),
+                    u16::from_le_bytes(payload[12..14].try_into().unwrap()),
+                    u16::from_le_bytes(payload[14..16].try_into().unwrap()),
+                ));
+            }
+            _ => {}
+        }
+
+        offset += chunk_len + (chunk_len & 1);
+    }
+
+    let (audio_format, channels, sample_rate_hz, byte_rate, block_align, bits_per_sample) =
+        fmt.ok_or(WavParseError::MissingFmt)?;
+    let (data_offset, data_bytes) = data.ok_or(WavParseError::MissingData)?;
+
+    Ok(WavFormat {
+        audio_format,
+        channels,
+        sample_rate_hz,
+        byte_rate,
+        block_align,
+        bits_per_sample,
+        data_offset,
+        data_bytes,
+    })
 }

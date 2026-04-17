@@ -6,7 +6,10 @@ use heapless::String;
 
 use crate::{
     audio::wav_header_pcm_mono_16bit,
-    sdcard::{FixedTimeSource, MAX_OPEN_DIRS, MAX_OPEN_FILES, MAX_OPEN_VOLUMES, SdFatCard, SdVolumeManager},
+    sdcard::{
+        FixedTimeSource, MAX_OPEN_DIRS, MAX_OPEN_FILES, MAX_OPEN_VOLUMES, SdFatCard,
+        SdVolumeManager,
+    },
 };
 
 pub const RECORD_SEQ_FILE: &str = "RECSEQ.TXT";

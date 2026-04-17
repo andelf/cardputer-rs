@@ -81,7 +81,11 @@ async fn main(spawner: Spawner) -> ! {
 }
 
 fn print_info(volume_mgr: &cardputer_rs::sdcard::SdVolumeManager<'_>, card_size: u64) {
-    info!("SD capacity: {} bytes ({:.2} GiB)", card_size, bytes_to_gib(card_size));
+    info!(
+        "SD capacity: {} bytes ({:.2} GiB)",
+        card_size,
+        bytes_to_gib(card_size)
+    );
 
     let volume = match volume_mgr.open_volume(VolumeIdx(0)) {
         Ok(volume) => volume,
@@ -131,9 +135,7 @@ fn print_info(volume_mgr: &cardputer_rs::sdcard::SdVolumeManager<'_>, card_size:
 
     info!(
         "root summary: {} file(s), {} dir(s), {} byte(s) in files",
-        file_count,
-        dir_count,
-        total_file_bytes
+        file_count, dir_count, total_file_bytes
     );
 }
 

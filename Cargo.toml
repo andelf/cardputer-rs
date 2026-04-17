@@ -13,10 +13,25 @@ embedded-hal = "1.0.0"
 embedded-hal-bus = "0.3.0"
 esp-backtrace = { version = "0.18.1", features = ["esp32s3", "panic-handler", "println"] }
 esp-bootloader-esp-idf = { version = "0.4.0", features = ["esp32s3", "log-04"] }
+esp-alloc = { version = "0.9.0", features = ["esp32s3"] }
 esp-hal = { version = "~1.0", features = ["esp32s3", "unstable", "log-04"] }
 esp-println = { version = "0.16.1", features = ["esp32s3", "log-04"] }
-esp-rtos = { version = "0.2.0", features = ["embassy", "esp32s3", "log-04"] }
+esp-radio = { version = "0.17.0", features = ["esp32s3", "wifi", "smoltcp", "unstable", "log-04"] }
+esp-rtos = { version = "0.2.0", features = ["embassy", "esp-radio", "esp-alloc", "esp32s3", "log-04"] }
 log = "0.4.27"
+smoltcp = { version = "0.12.0", default-features = false, features = [
+    "medium-ethernet",
+    "multicast",
+    "proto-dhcpv4",
+    "proto-dns",
+    "proto-ipv4",
+    "socket-dns",
+    "socket-raw",
+    "socket-tcp",
+    "socket-udp",
+    "socket-icmp",
+    "log",
+] }
 display-interface-spi = "0.5.0"
 mipidsi = "0.10.0"
 mipidsi08 = { package = "mipidsi", version = "0.8.0" }
@@ -28,6 +43,9 @@ micromath = "2.1.0"
 
 [profile.dev]
 opt-level = "s"
+
+[profile.dev.package.esp-radio]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1

@@ -13,18 +13,19 @@ use cardputer_rs::{
     display::build_cardputer_display,
     init_logging,
     keyboard::{Key, SpecialKey, Tca8418Keyboard},
-    recording::{SaveStats, WaveformState, build_record_file_name, format_bytes_short, kib_per_s, read_current_sequence, write_next_sequence},
+    recording::{
+        SaveStats, WaveformState, build_record_file_name, format_bytes_short, kib_per_s,
+        read_current_sequence, write_next_sequence,
+    },
     sdcard::{SdFatCard, SdSpiDevice, SdVolumeManager, new_volume_manager},
 };
 use embassy_executor::Spawner;
 use embassy_sync::{
-    blocking_mutex::raw::CriticalSectionRawMutex,
-    channel::Channel,
-    signal::Signal,
+    blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel, signal::Signal,
 };
 use embassy_time::{Duration, Instant, Timer};
 use embedded_graphics::{
-    mono_font::{MonoTextStyle, ascii::FONT_10X20, ascii::FONT_6X10},
+    mono_font::{MonoTextStyle, ascii::FONT_6X10, ascii::FONT_10X20},
     pixelcolor::Rgb565,
     prelude::*,
     primitives::{Line, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
@@ -53,7 +54,8 @@ static FREE_BUFFERS: Channel<CriticalSectionRawMutex, u8, BUFFER_COUNT> = Channe
 static FILLED_BUFFERS: Channel<CriticalSectionRawMutex, WriterMsg, BUFFER_COUNT> = Channel::new();
 static START_RECORD: Signal<CriticalSectionRawMutex, RecordStart> = Signal::new();
 static SAVE_DONE: Signal<CriticalSectionRawMutex, SaveStats> = Signal::new();
-static mut AUDIO_BUFFERS: [[i16; BUFFER_SAMPLES]; BUFFER_COUNT] = [[0; BUFFER_SAMPLES]; BUFFER_COUNT];
+static mut AUDIO_BUFFERS: [[i16; BUFFER_SAMPLES]; BUFFER_COUNT] =
+    [[0; BUFFER_SAMPLES]; BUFFER_COUNT];
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -124,18 +126,9 @@ impl UiState {
         self.stats_line.clear();
         let kib_per_s = kib_per_s(stats);
         let data_size = format_bytes_short(stats.data_bytes);
-        let _ = write!(
-            self.stats_line,
-            "{} @ {} KiB/s",
-            data_size,
-            kib_per_s
-        );
+        let _ = write!(self.stats_line, "{} @ {} KiB/s", data_size, kib_per_s);
         self.footer_line.clear();
-        let _ = write!(
-            self.footer_line,
-            "{} chunks, Enter again",
-            stats.chunks
-        );
+        let _ = write!(self.footer_line, "{} chunks, Enter again", stats.chunks);
     }
 
     fn elapsed_tenths(&self) -> u64 {
@@ -166,7 +159,10 @@ async fn main(spawner: Spawner) -> ! {
         cs,
         spi: lcd_spi,
     } = display;
-    let cardputer_rs::board::SdParts { spi: sd_spi, cs: sd_cs } = sd;
+    let cardputer_rs::board::SdParts {
+        spi: sd_spi,
+        cs: sd_cs,
+    } = sd;
     let cardputer_rs::board::AudioParts {
         i2s0,
         dma_ch0,
@@ -177,15 +173,8 @@ async fn main(spawner: Spawner) -> ! {
     } = audio;
 
     let mut display_buf = [0u8; 512];
-    let mut display = build_cardputer_display(
-        lcd_spi,
-        dc,
-        cs,
-        rst,
-        &mut display_buf,
-        &mut delay,
-    )
-    .expect("failed to init shared Cardputer display");
+    let mut display = build_cardputer_display(lcd_spi, dc, cs, rst, &mut display_buf, &mut delay)
+        .expect("failed to init shared Cardputer display");
 
     let mut codec = Es8311::new(i2c);
     codec
@@ -293,9 +282,7 @@ async fn main(spawner: Spawner) -> ! {
                             while let Some(event) =
                                 keyboard.poll_event().expect("keyboard poll failed")
                             {
-                                if event.pressed
-                                    && event.key == Key::Special(SpecialKey::Enter)
-                                {
+                                if event.pressed && event.key == Key::Special(SpecialKey::Enter) {
                                     stop_requested = true;
                                     break;
                                 }
@@ -316,9 +303,7 @@ async fn main(spawner: Spawner) -> ! {
 
                                     let dst = buffer_mut(current_idx);
                                     dst[current_fill..current_fill + to_copy]
-                                        .copy_from_slice(
-                                            &pcm[src_offset..src_offset + to_copy],
-                                        );
+                                        .copy_from_slice(&pcm[src_offset..src_offset + to_copy]);
                                     ui.push_samples(&pcm[src_offset..src_offset + to_copy]);
 
                                     current_fill += to_copy;
@@ -392,9 +377,7 @@ async fn main(spawner: Spawner) -> ! {
                     let data_size = format_bytes_short(stats.data_bytes);
                     info!(
                         "saved {} in {} ms using {} chunks",
-                        data_size,
-                        stats.elapsed_ms,
-                        stats.chunks
+                        data_size, stats.elapsed_ms, stats.chunks
                     );
                     ui_dirty = true;
                 }

@@ -82,26 +82,10 @@ impl Board {
         esp_rtos::start(timg0.timer0);
 
         let display = DisplayParts {
-            backlight: Output::new(
-                peripherals.GPIO38,
-                Level::High,
-                OutputConfig::default(),
-            ),
-            rst: Output::new(
-                peripherals.GPIO33,
-                Level::High,
-                OutputConfig::default(),
-            ),
-            dc: Output::new(
-                peripherals.GPIO34,
-                Level::Low,
-                OutputConfig::default(),
-            ),
-            cs: Output::new(
-                peripherals.GPIO37,
-                Level::Low,
-                OutputConfig::default(),
-            ),
+            backlight: Output::new(peripherals.GPIO38, Level::High, OutputConfig::default()),
+            rst: Output::new(peripherals.GPIO33, Level::High, OutputConfig::default()),
+            dc: Output::new(peripherals.GPIO34, Level::Low, OutputConfig::default()),
+            cs: Output::new(peripherals.GPIO37, Level::Low, OutputConfig::default()),
             spi: Spi::new(
                 peripherals.SPI3,
                 SpiConfig::default()
@@ -132,11 +116,7 @@ impl Board {
             .with_sck(peripherals.GPIO40)
             .with_mosi(peripherals.GPIO14)
             .with_miso(peripherals.GPIO39),
-            cs: Output::new(
-                peripherals.GPIO12,
-                Level::High,
-                OutputConfig::default(),
-            ),
+            cs: Output::new(peripherals.GPIO12, Level::High, OutputConfig::default()),
         };
 
         let audio = AudioParts {

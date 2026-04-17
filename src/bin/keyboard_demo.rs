@@ -16,7 +16,7 @@ use cardputer_rs::{
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use embedded_graphics::{
-    mono_font::{MonoTextStyle, ascii::FONT_10X20, ascii::FONT_6X10},
+    mono_font::{MonoTextStyle, ascii::FONT_6X10, ascii::FONT_10X20},
     pixelcolor::Rgb565,
     prelude::*,
     primitives::{Line, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
@@ -60,10 +60,7 @@ impl DemoState {
         };
         let mut ready = String::<MAX_LINE_LEN>::new();
         let _ = ready.push_str("Keyboard ready");
-        state
-            .history
-            .push(ready)
-            .expect("history capacity fits");
+        state.history.push(ready).expect("history capacity fits");
         state
     }
 
@@ -157,7 +154,9 @@ impl DemoState {
 
         let mut line = String::<MAX_LINE_LEN>::new();
         let _ = write!(line, "[{}]", text);
-        self.history.push(line).expect("history capacity is enforced");
+        self.history
+            .push(line)
+            .expect("history capacity is enforced");
     }
 }
 
@@ -176,11 +175,7 @@ async fn main(spawner: Spawner) -> ! {
     esp_rtos::start(timg0.timer0);
 
     let _spawner = spawner;
-    let _backlight = Output::new(
-        peripherals.GPIO38,
-        Level::High,
-        OutputConfig::default(),
-    );
+    let _backlight = Output::new(peripherals.GPIO38, Level::High, OutputConfig::default());
 
     let rst = Output::new(peripherals.GPIO33, Level::High, OutputConfig::default());
     let dc = Output::new(peripherals.GPIO34, Level::Low, OutputConfig::default());
@@ -198,15 +193,8 @@ async fn main(spawner: Spawner) -> ! {
 
     let mut delay = Delay::new();
     let mut display_buf = [0u8; 512];
-    let mut display = build_cardputer_display(
-        spi,
-        dc,
-        cs,
-        rst,
-        &mut display_buf,
-        &mut delay,
-    )
-    .expect("failed to init shared Cardputer display");
+    let mut display = build_cardputer_display(spi, dc, cs, rst, &mut display_buf, &mut delay)
+        .expect("failed to init shared Cardputer display");
 
     let i2c_config = I2cConfig::default().with_frequency(Rate::from_khz(100));
     let i2c = I2c::new(peripherals.I2C0, i2c_config)

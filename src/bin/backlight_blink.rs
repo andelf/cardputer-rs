@@ -5,7 +5,10 @@
     reason = "esp-hal types often rely on Drop to keep hardware state consistent."
 )]
 
-use cardputer_rs::{board::{Board, pins}, init_logging};
+use cardputer_rs::{
+    board::{Board, pins},
+    init_logging,
+};
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use esp_backtrace as _;

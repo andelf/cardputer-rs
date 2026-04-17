@@ -15,7 +15,7 @@ use cardputer_rs::{
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use embedded_graphics::{
-    mono_font::{MonoTextStyle, ascii::FONT_10X20, ascii::FONT_6X10},
+    mono_font::{MonoTextStyle, ascii::FONT_6X10, ascii::FONT_10X20},
     pixelcolor::Rgb565,
     prelude::*,
     primitives::{Line, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
@@ -92,15 +92,8 @@ async fn main(spawner: Spawner) -> ! {
     } = audio;
 
     let mut display_buf = [0u8; 512];
-    let mut display = build_cardputer_display(
-        lcd_spi,
-        dc,
-        cs,
-        rst,
-        &mut display_buf,
-        &mut delay,
-    )
-    .expect("failed to init shared Cardputer display");
+    let mut display = build_cardputer_display(lcd_spi, dc, cs, rst, &mut display_buf, &mut delay)
+        .expect("failed to init shared Cardputer display");
 
     let mut codec = Es8311::new(i2c);
     codec
@@ -160,7 +153,10 @@ async fn main(spawner: Spawner) -> ! {
             ui.play_count = ui.play_count.saturating_add(1);
             fill_tone_stereo(tx_buffer, &mut phase);
             draw_ui(&mut display, &ui).expect("failed to update audio play UI");
-            info!("starting continuous tone playback, session={}", ui.play_count);
+            info!(
+                "starting continuous tone playback, session={}",
+                ui.play_count
+            );
 
             let mut transfer = i2s_tx
                 .write_dma_circular(tx_buffer)
@@ -179,7 +175,11 @@ async fn main(spawner: Spawner) -> ! {
                     break true;
                 }
 
-                if transfer.available().expect("failed to query speaker DMA availability") > 0 {
+                if transfer
+                    .available()
+                    .expect("failed to query speaker DMA availability")
+                    > 0
+                {
                     let _ = transfer
                         .push_with(|buffer| fill_tone_stereo(buffer, &mut phase))
                         .expect("failed to push speaker DMA data");
@@ -192,7 +192,10 @@ async fn main(spawner: Spawner) -> ! {
                 transfer.stop().expect("failed to stop speaker DMA");
                 ui.mode = UiMode::Idle;
                 draw_ui(&mut display, &ui).expect("failed to redraw idle UI");
-                info!("continuous tone playback stopped, session={}", ui.play_count);
+                info!(
+                    "continuous tone playback stopped, session={}",
+                    ui.play_count
+                );
             }
         }
 
@@ -254,8 +257,12 @@ where
         format_args!("status={} played={}", status, ui.play_count),
     );
     Text::new(&line, Point::new(24, 78), accent_style).draw(display)?;
-    Text::new("440Hz sine wave via circular DMA", Point::new(24, 98), body_style)
-        .draw(display)?;
+    Text::new(
+        "440Hz sine wave via circular DMA",
+        Point::new(24, 98),
+        body_style,
+    )
+    .draw(display)?;
 
     Ok(())
 }

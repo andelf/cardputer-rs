@@ -115,6 +115,10 @@ where
         Ok(())
     }
 
+    pub fn release(self) -> I2C {
+        self.i2c
+    }
+
     pub fn modifiers(&self) -> ModifierState {
         self.modifiers
     }

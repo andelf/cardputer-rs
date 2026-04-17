@@ -143,13 +143,14 @@ fn run_demo(volume_mgr: &SdVolumeManager<'_>) {
     }
     info!("updated {}", log_name);
 
-    let delete_file = match root_dir.open_file_in_dir(delete_name, FileMode::ReadWriteCreateOrTruncate) {
-        Ok(file) => file,
-        Err(err) => {
-            error!("failed to create {}: {:?}", delete_name, err);
-            return;
-        }
-    };
+    let delete_file =
+        match root_dir.open_file_in_dir(delete_name, FileMode::ReadWriteCreateOrTruncate) {
+            Ok(file) => file,
+            Err(err) => {
+                error!("failed to create {}: {:?}", delete_name, err);
+                return;
+            }
+        };
     if let Err(err) = delete_file.write(b"temporary file\r\n") {
         error!("failed to write {}: {:?}", delete_name, err);
         return;

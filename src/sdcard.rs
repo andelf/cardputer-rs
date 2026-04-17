@@ -1,3 +1,5 @@
+use embedded_hal_bus::spi::ExclusiveDevice;
+use embedded_sdmmc::VolumeManager;
 use embedded_sdmmc::{SdCard, TimeSource, Timestamp};
 use esp_hal::{
     Blocking,
@@ -9,8 +11,6 @@ use esp_hal::{
     },
     time::Rate,
 };
-use embedded_hal_bus::spi::ExclusiveDevice;
-use embedded_sdmmc::VolumeManager;
 
 pub const DEFAULT_TIMESTAMP: Timestamp = Timestamp {
     year_since_1970: 56,
@@ -28,13 +28,24 @@ pub const VOLUME_ID_OFFSET: u32 = 0xAA00_0000;
 
 pub type SdSpiDevice<'a> = ExclusiveDevice<Spi<'a, Blocking>, Output<'a>, Delay>;
 pub type SdFatCard<'a> = SdCard<SdSpiDevice<'a>, Delay>;
-pub type SdVolumeManager<'a> = VolumeManager<
+pub type SdDirectory<'a> = embedded_sdmmc::Directory<
+    'a,
     SdFatCard<'a>,
     FixedTimeSource,
     MAX_OPEN_DIRS,
     MAX_OPEN_FILES,
     MAX_OPEN_VOLUMES,
 >;
+pub type SdFile<'a> = embedded_sdmmc::File<
+    'a,
+    SdFatCard<'a>,
+    FixedTimeSource,
+    MAX_OPEN_DIRS,
+    MAX_OPEN_FILES,
+    MAX_OPEN_VOLUMES,
+>;
+pub type SdVolumeManager<'a> =
+    VolumeManager<SdFatCard<'a>, FixedTimeSource, MAX_OPEN_DIRS, MAX_OPEN_FILES, MAX_OPEN_VOLUMES>;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FixedTimeSource;
