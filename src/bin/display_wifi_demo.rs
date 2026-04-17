@@ -15,6 +15,7 @@ use cardputer_rs::{
 };
 use core::sync::atomic::{AtomicI8, AtomicU8, AtomicU32, Ordering};
 use embassy_executor::Spawner;
+use embassy_net::{Runner, StackResources};
 use embassy_time::{Duration, Timer};
 use embedded_graphics::{
     mono_font::{MonoTextStyle, ascii::FONT_6X10, ascii::FONT_10X20},
@@ -28,6 +29,7 @@ use esp_hal::{
     clock::CpuClock,
     delay::Delay,
     gpio::{Level, Output, OutputConfig},
+    rng::Rng,
     spi::{
         Mode,
         master::{Config as SpiConfig, Spi},
@@ -35,10 +37,18 @@ use esp_hal::{
     time::Rate,
     timer::timg::TimerGroup,
 };
-use esp_radio::wifi::{self, AuthMethod, ClientConfig, ModeConfig};
+use esp_radio::wifi::{self, AuthMethod, ClientConfig, ModeConfig, WifiDevice};
 use log::{info, warn};
+use static_cell::StaticCell;
 
 esp_bootloader_esp_idf::esp_app_desc!();
+
+macro_rules! mk_static {
+    ($t:ty, $val:expr) => {{
+        static CELL: StaticCell<$t> = StaticCell::new();
+        CELL.init($val)
+    }};
+}
 
 const WIFI_SSID: Option<&str> = option_env!("WIFI_SSID");
 const WIFI_PASS: Option<&str> = option_env!("WIFI_PASS");
@@ -50,12 +60,15 @@ static LAST_CHANNEL: AtomicU8 = AtomicU8::new(UNKNOWN_U8);
 static LAST_AUTHMODE: AtomicU32 = AtomicU32::new(0);
 static LAST_DISCONNECT_REASON: AtomicU8 = AtomicU8::new(UNKNOWN_U8);
 static LAST_DISCONNECT_RSSI: AtomicI8 = AtomicI8::new(UNKNOWN_I8);
+// Packed IPv4 bytes (network order); 0 = no address yet.
+static LAST_IP: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Clone)]
 struct UiState {
     title: &'static str,
     status: String,
-    detail: String,
+    ssid: String,
+    ip: String,
     footer: String,
     accent: Rgb565,
 }
@@ -64,14 +77,16 @@ impl UiState {
     fn new(
         title: &'static str,
         status: impl Into<String>,
-        detail: impl Into<String>,
+        ssid: impl Into<String>,
+        ip: impl Into<String>,
         footer: impl Into<String>,
         accent: Rgb565,
     ) -> Self {
         Self {
             title,
             status: status.into(),
-            detail: detail.into(),
+            ssid: ssid.into(),
+            ip: ip.into(),
             footer: footer.into(),
             accent,
         }
@@ -95,7 +110,6 @@ async fn main(spawner: Spawner) -> ! {
     let timg0 = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timg0.timer0);
 
-    let _spawner = spawner;
     let _backlight = Output::new(peripherals.GPIO38, Level::High, OutputConfig::default());
 
     let rst = Output::new(peripherals.GPIO33, Level::High, OutputConfig::default());
@@ -131,18 +145,14 @@ async fn main(spawner: Spawner) -> ! {
 
     draw_ui(
         &mut display,
-        &UiState::new(
-            "Display + WiFi",
-            "Booting",
-            "Display online",
-            "Preparing radio",
-            Rgb565::CYAN,
-        ),
+        &UiState::new("Display + WiFi", "Booting", "", "", "Preparing radio", Rgb565::CYAN),
     )
     .expect("failed to draw boot UI");
 
-    let radio = esp_radio::init().expect("failed to init radio");
-    let (mut controller, _interfaces) = wifi::new(&radio, peripherals.WIFI, Default::default())
+    // Make radio 'static so WifiDevice and WifiController get 'static lifetime,
+    // which is required for spawning the net_task.
+    let radio = mk_static!(esp_radio::Controller<'static>, esp_radio::init().unwrap());
+    let (mut controller, interfaces) = wifi::new(radio, peripherals.WIFI, Default::default())
         .expect("failed to init wifi controller");
     register_wifi_event_handlers();
 
@@ -156,6 +166,7 @@ async fn main(spawner: Spawner) -> ! {
                     "Display + WiFi",
                     "No credentials",
                     "Set WIFI_SSID/WIFI_PASS",
+                    "",
                     "Rebuild and flash",
                     Rgb565::YELLOW,
                 ),
@@ -167,6 +178,14 @@ async fn main(spawner: Spawner) -> ! {
             }
         }
     };
+
+    // Set up embassy-net DHCP stack on the STA interface.
+    let rng = Rng::new();
+    let seed = (rng.random() as u64) << 32 | rng.random() as u64;
+    let net_config = embassy_net::Config::dhcpv4(Default::default());
+    let resources = mk_static!(StackResources<3>, StackResources::<3>::new());
+    let (stack, runner) = embassy_net::new(interfaces.sta, net_config, resources, seed);
+    spawner.spawn(net_task(runner)).unwrap();
 
     let mut client_config = ClientConfig::default()
         .with_ssid(String::from(ssid))
@@ -187,6 +206,7 @@ async fn main(spawner: Spawner) -> ! {
             "Display + WiFi",
             "Starting WiFi",
             format!("SSID: {ssid}"),
+            "",
             "Waiting for STA start",
             Rgb565::CYAN,
         ),
@@ -202,22 +222,9 @@ async fn main(spawner: Spawner) -> ! {
         &mut display,
         &UiState::new(
             "Display + WiFi",
-            "WiFi started",
-            format!("SSID: {ssid}"),
-            "Station ready",
-            Rgb565::CYAN,
-        ),
-    )
-    .expect("failed to draw ready UI");
-
-    Timer::after(Duration::from_millis(400)).await;
-
-    draw_ui(
-        &mut display,
-        &UiState::new(
-            "Display + WiFi",
             "Connecting",
             format!("SSID: {ssid}"),
+            "",
             format!("PASS: {masked}"),
             Rgb565::new(31, 45, 0),
         ),
@@ -227,16 +234,47 @@ async fn main(spawner: Spawner) -> ! {
     loop {
         match controller.connect_async().await {
             Ok(()) => {
-                let footer = connection_footer(&controller);
-
-                info!("wifi connected to {ssid}");
+                info!("wifi connected to {ssid}, waiting for DHCP...");
                 draw_ui(
                     &mut display,
                     &UiState::new(
                         "Display + WiFi",
                         "Connected",
                         format!("SSID: {ssid}"),
-                        footer,
+                        "Waiting for IP...",
+                        connection_footer(&controller),
+                        Rgb565::GREEN,
+                    ),
+                )
+                .expect("failed to draw connected UI");
+
+                stack.wait_config_up().await;
+
+                let ip_str = if let Some(cfg) = stack.config_v4() {
+                    let ip = cfg.address.address();
+                    let o = ip.octets();
+                    LAST_IP.store(u32::from_be_bytes(o), Ordering::Relaxed);
+                    let gw = cfg
+                        .gateway
+                        .map(|g| {
+                            let go = g.octets();
+                            format!("  gw {}.{}.{}.{}", go[0], go[1], go[2], go[3])
+                        })
+                        .unwrap_or_default();
+                    info!("DHCP got IP: {}.{}.{}.{}{gw}", o[0], o[1], o[2], o[3]);
+                    format!("{}.{}.{}.{}", o[0], o[1], o[2], o[3])
+                } else {
+                    String::from("no IP")
+                };
+
+                draw_ui(
+                    &mut display,
+                    &UiState::new(
+                        "Display + WiFi",
+                        "Connected",
+                        format!("SSID: {ssid}"),
+                        format!("IP: {ip_str}"),
+                        connection_footer(&controller),
                         Rgb565::GREEN,
                     ),
                 )
@@ -246,14 +284,15 @@ async fn main(spawner: Spawner) -> ! {
                     Timer::after(Duration::from_secs(5)).await;
                     match controller.is_connected() {
                         Ok(true) => {
-                            let footer = connection_footer(&controller);
+                            let ip_str = current_ip_str();
                             draw_ui(
                                 &mut display,
                                 &UiState::new(
                                     "Display + WiFi",
                                     "Connected",
                                     format!("SSID: {ssid}"),
-                                    footer,
+                                    format!("IP: {ip_str}"),
+                                    connection_footer(&controller),
                                     Rgb565::GREEN,
                                 ),
                             )
@@ -261,12 +300,14 @@ async fn main(spawner: Spawner) -> ! {
                         }
                         Ok(false) => {
                             warn!("wifi disconnected");
+                            LAST_IP.store(0, Ordering::Relaxed);
                             draw_ui(
                                 &mut display,
                                 &UiState::new(
                                     "Display + WiFi",
                                     "Link lost",
                                     format!("SSID: {ssid}"),
+                                    "",
                                     disconnect_footer(),
                                     Rgb565::YELLOW,
                                 ),
@@ -276,12 +317,14 @@ async fn main(spawner: Spawner) -> ! {
                         }
                         Err(err) => {
                             warn!("wifi state error: {err:?}");
+                            LAST_IP.store(0, Ordering::Relaxed);
                             draw_ui(
                                 &mut display,
                                 &UiState::new(
                                     "Display + WiFi",
                                     "Disconnected",
                                     format!("SSID: {ssid}"),
+                                    "",
                                     disconnect_footer(),
                                     Rgb565::YELLOW,
                                 ),
@@ -300,6 +343,7 @@ async fn main(spawner: Spawner) -> ! {
                         "Display + WiFi",
                         "Connect failed",
                         format!("SSID: {ssid}"),
+                        "",
                         format!("{err:?} {}", disconnect_footer()),
                         Rgb565::RED,
                     ),
@@ -314,6 +358,7 @@ async fn main(spawner: Spawner) -> ! {
                         "Display + WiFi",
                         "Retrying",
                         format!("SSID: {ssid}"),
+                        "",
                         "Waiting 3s",
                         Rgb565::new(31, 45, 0),
                     ),
@@ -322,6 +367,20 @@ async fn main(spawner: Spawner) -> ! {
             }
         }
     }
+}
+
+#[embassy_executor::task]
+async fn net_task(mut runner: Runner<'static, WifiDevice<'static>>) {
+    runner.run().await
+}
+
+fn current_ip_str() -> String {
+    let packed = LAST_IP.load(Ordering::Relaxed);
+    if packed == 0 {
+        return String::from("no IP");
+    }
+    let o = packed.to_be_bytes();
+    format!("{}.{}.{}.{}", o[0], o[1], o[2], o[3])
 }
 
 fn mask_password(password: &str) -> String {
@@ -446,14 +505,15 @@ where
         .into_styled(frame_style)
         .draw(display)?;
 
-    Rectangle::new(Point::new(18, 22), Size::new(8, 72))
+    Rectangle::new(Point::new(18, 22), Size::new(8, 80))
         .into_styled(accent_style)
         .draw(display)?;
 
     Text::new(ui.title, Point::new(34, 30), title_style).draw(display)?;
-    Text::new(&ui.status, Point::new(34, 52), status_style).draw(display)?;
-    Text::new(&ui.detail, Point::new(34, 76), body_style).draw(display)?;
-    Text::new(&ui.footer, Point::new(34, 96), body_style).draw(display)?;
+    Text::new(&ui.status, Point::new(34, 50), status_style).draw(display)?;
+    Text::new(&ui.ssid, Point::new(34, 63), body_style).draw(display)?;
+    Text::new(&ui.ip, Point::new(34, 76), body_style).draw(display)?;
+    Text::new(&ui.footer, Point::new(34, 89), body_style).draw(display)?;
     Text::new("Cardputer station demo", Point::new(34, 118), body_style).draw(display)?;
 
     Ok(())
