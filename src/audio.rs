@@ -116,6 +116,10 @@ where
         self.write_reg(ADC_REG16, step)
     }
 
+    pub fn set_microphone_pga_max(&mut self) -> Result<(), E> {
+        self.write_reg(SYSTEM_REG14, 0x1A)
+    }
+
     pub fn set_output_volume(&mut self, volume_percent: u8) -> Result<(), E> {
         let volume = volume_percent.min(100);
         let reg = if volume == 0 {

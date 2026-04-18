@@ -10,7 +10,7 @@ use cardputer_rs::{
     init_logging,
     keyboard::{Key, SpecialKey, Tca8418Keyboard},
     recording::format_bytes_short,
-    sdcard::{SdSpiDevice, SdVolumeManager, new_volume_manager},
+    sdcard::{SdVolumeManager, new_sdcard, new_volume_manager, open_raw_root_dir0},
 };
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
@@ -21,9 +21,9 @@ use embedded_graphics::{
     primitives::{Line, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
     text::Text,
 };
-use embedded_sdmmc::{Mode as FileMode, RawDirectory, VolumeIdx};
+use embedded_sdmmc::{Mode as FileMode, RawDirectory};
 use esp_backtrace as _;
-use esp_hal::{delay::Delay, time::Rate};
+use esp_hal::time::Rate;
 use heapless::{String, Vec};
 use log::info;
 
@@ -93,21 +93,11 @@ async fn main(spawner: Spawner) -> ! {
     let mut display = build_cardputer_display(lcd_spi, dc, cs, rst, &mut display_buf, &mut delay)
         .expect("failed to init display");
 
-    let mut keyboard = Tca8418Keyboard::new(i2c);
-    keyboard.init().expect("failed to init keyboard");
-    drain_keyboard(&mut keyboard);
+    let mut keyboard = Tca8418Keyboard::new_and_init(i2c).expect("failed to init keyboard");
 
-    let sd_device =
-        SdSpiDevice::new(sd_spi, sd_cs, Delay::new()).expect("failed to build SD SPI device");
-    let sdcard = embedded_sdmmc::SdCard::new(sd_device, Delay::new());
+    let sdcard = new_sdcard(sd_spi, sd_cs);
     let volume_mgr = new_volume_manager(sdcard);
-    let volume = volume_mgr
-        .open_volume(VolumeIdx(0))
-        .expect("failed to open SD volume 0");
-    let raw_volume = volume.to_raw_volume();
-    let root_dir = volume_mgr
-        .open_root_dir(raw_volume)
-        .expect("failed to open SD root directory");
+    let root_dir = open_raw_root_dir0(&volume_mgr);
 
     let mut ui = UiState::new();
     scan_wav_files(&volume_mgr, root_dir, &mut ui);
@@ -153,14 +143,6 @@ async fn main(spawner: Spawner) -> ! {
 
         Timer::after(Duration::from_millis(20)).await;
     }
-}
-
-fn drain_keyboard(keyboard: &mut Tca8418Keyboard<cardputer_rs::board::BoardI2c>) {
-    while keyboard
-        .poll_event()
-        .expect("failed to drain keyboard events")
-        .is_some()
-    {}
 }
 
 fn scan_wav_files(volume_mgr: &SdVolumeManager<'_>, root_dir: RawDirectory, ui: &mut UiState) {

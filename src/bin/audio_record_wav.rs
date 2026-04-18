@@ -17,7 +17,7 @@ use cardputer_rs::{
         write_next_sequence,
     },
     recording_decode::decode_pcm16_stereo_average,
-    sdcard::{SdFatCard, SdSpiDevice, new_volume_manager},
+    sdcard::{new_sdcard, new_volume_manager, open_volume0},
 };
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
@@ -28,10 +28,8 @@ use embedded_graphics::{
     primitives::{Line, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
     text::Text,
 };
-use embedded_sdmmc::VolumeIdx;
 use esp_backtrace as _;
 use esp_hal::{
-    delay::Delay,
     dma_buffers,
     i2s::master::{Channels, Config as I2sConfig, DataFormat, I2s},
     time::Rate,
@@ -124,13 +122,9 @@ async fn main(spawner: Spawner) -> ! {
     let i2c = codec.release();
     drop(i2c);
 
-    let sd_device = SdSpiDevice::new(sd_spi, sd_cs, Delay::new())
-        .expect("failed to build exclusive SPI device for SD");
-    let sdcard: SdFatCard<'_> = embedded_sdmmc::SdCard::new(sd_device, Delay::new());
+    let sdcard = new_sdcard(sd_spi, sd_cs);
     let volume_mgr = new_volume_manager(sdcard);
-    let volume = volume_mgr
-        .open_volume(VolumeIdx(0))
-        .expect("failed to open SD volume 0");
+    let volume = open_volume0(&volume_mgr);
     let root_dir = volume
         .open_root_dir()
         .expect("failed to open SD root directory");

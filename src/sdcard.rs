@@ -1,6 +1,6 @@
 use embedded_hal_bus::spi::ExclusiveDevice;
 use embedded_sdmmc::VolumeManager;
-use embedded_sdmmc::{SdCard, TimeSource, Timestamp};
+use embedded_sdmmc::{RawDirectory, SdCard, TimeSource, Timestamp, VolumeIdx};
 use esp_hal::{
     Blocking,
     delay::Delay,
@@ -46,6 +46,15 @@ pub type SdFile<'a> = embedded_sdmmc::File<
 >;
 pub type SdVolumeManager<'a> =
     VolumeManager<SdFatCard<'a>, FixedTimeSource, MAX_OPEN_DIRS, MAX_OPEN_FILES, MAX_OPEN_VOLUMES>;
+pub type SdVolume<'a> =
+    embedded_sdmmc::Volume<
+        'a,
+        SdFatCard<'a>,
+        FixedTimeSource,
+        MAX_OPEN_DIRS,
+        MAX_OPEN_FILES,
+        MAX_OPEN_VOLUMES,
+    >;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FixedTimeSource;
@@ -62,6 +71,26 @@ pub fn sd_spi_config() -> SpiConfig {
         .with_mode(Mode::_0)
 }
 
+pub fn new_sdcard<'a>(spi: Spi<'a, Blocking>, cs: Output<'a>) -> SdFatCard<'a> {
+    let sd_device =
+        SdSpiDevice::new(spi, cs, Delay::new()).expect("failed to build exclusive SPI device for SD");
+    SdCard::new(sd_device, Delay::new())
+}
+
 pub fn new_volume_manager<'a>(sdcard: SdFatCard<'a>) -> SdVolumeManager<'a> {
     VolumeManager::new_with_limits(sdcard, FixedTimeSource, VOLUME_ID_OFFSET)
+}
+
+pub fn open_volume0<'a>(volume_mgr: &'a SdVolumeManager<'a>) -> SdVolume<'a> {
+    volume_mgr
+        .open_volume(VolumeIdx(0))
+        .expect("failed to open SD volume 0")
+}
+
+pub fn open_raw_root_dir0<'a>(volume_mgr: &'a SdVolumeManager<'a>) -> RawDirectory {
+    let volume = open_volume0(volume_mgr);
+    let raw_volume = volume.to_raw_volume();
+    volume_mgr
+        .open_root_dir(raw_volume)
+        .expect("failed to open SD root directory")
 }

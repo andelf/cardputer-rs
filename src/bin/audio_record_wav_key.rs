@@ -18,7 +18,7 @@ use cardputer_rs::{
         save_pcm_mono_wav, write_current_sequence,
     },
     recording_decode::decode_pcm16_stereo_average,
-    sdcard::{SdFatCard, SdSpiDevice, new_volume_manager},
+    sdcard::{new_sdcard, new_volume_manager},
 };
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
@@ -31,7 +31,6 @@ use embedded_graphics::{
 };
 use esp_backtrace as _;
 use esp_hal::{
-    delay::Delay,
     dma_buffers,
     i2s::master::{Channels, Config as I2sConfig, DataFormat, I2s},
     time::Rate,
@@ -157,17 +156,10 @@ async fn main(spawner: Spawner) -> ! {
         .expect("failed to init ES8311 microphone path");
     let i2c = codec.release();
 
-    let mut keyboard = Tca8418Keyboard::new(i2c);
-    keyboard.init().expect("failed to init TCA8418 keyboard");
-    while keyboard
-        .poll_event()
-        .expect("failed to drain keyboard startup events")
-        .is_some()
-    {}
+    let mut keyboard =
+        Tca8418Keyboard::new_and_init(i2c).expect("failed to init TCA8418 keyboard");
 
-    let sd_device = SdSpiDevice::new(sd_spi, sd_cs, Delay::new())
-        .expect("failed to build exclusive SPI device for SD");
-    let sdcard: SdFatCard<'_> = embedded_sdmmc::SdCard::new(sd_device, Delay::new());
+    let sdcard = new_sdcard(sd_spi, sd_cs);
     let volume_mgr = new_volume_manager(sdcard);
     let mut next_sequence = read_current_sequence(&volume_mgr);
 

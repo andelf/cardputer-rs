@@ -119,6 +119,13 @@ where
         Ok(())
     }
 
+    pub fn new_and_init(i2c: I2C) -> Result<Self, E> {
+        let mut keyboard = Self::new(i2c);
+        keyboard.init()?;
+        keyboard.drain_events()?;
+        Ok(keyboard)
+    }
+
     pub fn release(self) -> I2C {
         self.i2c
     }
@@ -146,6 +153,11 @@ where
         self.write_reg(REG_INT_STAT, 0x01)?;
 
         Ok(Some(event))
+    }
+
+    pub fn drain_events(&mut self) -> Result<(), E> {
+        while self.poll_event()?.is_some() {}
+        Ok(())
     }
 
     fn configure_matrix(&mut self, rows: u8, columns: u8) -> Result<(), E> {

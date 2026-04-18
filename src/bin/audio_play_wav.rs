@@ -14,7 +14,7 @@ use cardputer_rs::{
     init_logging,
     keyboard::{Key, SpecialKey, Tca8418Keyboard},
     recording::format_bytes_short,
-    sdcard::{SdFile, SdSpiDevice, SdVolumeManager, new_volume_manager},
+    sdcard::{SdFile, SdVolumeManager, new_sdcard, new_volume_manager, open_raw_root_dir0},
 };
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
@@ -25,10 +25,9 @@ use embedded_graphics::{
     primitives::{Line, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
     text::Text,
 };
-use embedded_sdmmc::{Mode as FileMode, RawDirectory, VolumeIdx};
+use embedded_sdmmc::{Mode as FileMode, RawDirectory};
 use esp_backtrace as _;
 use esp_hal::{
-    delay::Delay,
     dma_buffers,
     i2s::master::{Channels, Config as I2sConfig, DataFormat, I2s, UnitConfig},
     time::Rate,
@@ -138,21 +137,12 @@ async fn main(spawner: Spawner) -> ! {
         .expect("failed to set ES8311 output volume");
     let i2c = codec.release();
 
-    let mut keyboard = Tca8418Keyboard::new(i2c);
-    keyboard.init().expect("failed to init TCA8418 keyboard");
-    drain_keyboard(&mut keyboard);
+    let mut keyboard =
+        Tca8418Keyboard::new_and_init(i2c).expect("failed to init TCA8418 keyboard");
 
-    let sd_device = SdSpiDevice::new(sd_spi, sd_cs, Delay::new())
-        .expect("failed to build exclusive SPI device for SD");
-    let sdcard = embedded_sdmmc::SdCard::new(sd_device, Delay::new());
+    let sdcard = new_sdcard(sd_spi, sd_cs);
     let volume_mgr = new_volume_manager(sdcard);
-    let volume = volume_mgr
-        .open_volume(VolumeIdx(0))
-        .expect("failed to open SD volume 0");
-    let raw_volume = volume.to_raw_volume();
-    let root_dir = volume_mgr
-        .open_root_dir(raw_volume)
-        .expect("failed to open SD root directory");
+    let root_dir = open_raw_root_dir0(&volume_mgr);
 
     let (_, _, tx_buffer, tx_descriptors) = dma_buffers!(0, DMA_TX_BYTES);
     let i2s = I2s::new(
@@ -259,11 +249,8 @@ async fn main(spawner: Spawner) -> ! {
                                         &mut display,
                                     );
                                     let i2c = codec.release();
-                                    keyboard = Tca8418Keyboard::new(i2c);
-                                    keyboard
-                                        .init()
+                                    keyboard = Tca8418Keyboard::new_and_init(i2c)
                                         .expect("failed to reinit keyboard after playback");
-                                    drain_keyboard(&mut keyboard);
 
                                     refresh_selection_info(
                                         &volume_mgr,
@@ -392,14 +379,6 @@ fn play_selected_wav<'a, D>(
     ui.mode = UiMode::Browsing;
 }
 
-fn drain_keyboard(keyboard: &mut Tca8418Keyboard<cardputer_rs::board::BoardI2c>) {
-    while keyboard
-        .poll_event()
-        .expect("failed to drain keyboard events")
-        .is_some()
-    {}
-}
-
 fn apply_browsing_volume(
     keyboard: Tca8418Keyboard<cardputer_rs::board::BoardI2c>,
     volume_percent: u8,
@@ -411,10 +390,10 @@ fn apply_browsing_volume(
         .expect("failed to update ES8311 output volume");
     let i2c = codec.release();
     let mut keyboard = Tca8418Keyboard::new_with_modifiers(i2c, modifiers);
+    keyboard.init().expect("failed to reinit keyboard after volume change");
     keyboard
-        .init()
-        .expect("failed to reinit keyboard after volume change");
-    drain_keyboard(&mut keyboard);
+        .drain_events()
+        .expect("failed to drain keyboard events after volume change");
     keyboard
 }
 

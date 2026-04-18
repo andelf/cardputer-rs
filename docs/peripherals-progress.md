@@ -92,12 +92,13 @@ Status labels:
 - Related files:
   - [src/audio.rs](/Users/mono/Elec/ESP/cardputer-rs/src/audio.rs:1)
   - [src/bin/audio_record_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_demo.rs:1)
+  - [docs/pitfalls/audio-record-play-ram.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/audio-record-play-ram.md:1)
 - Known issues:
   - audio codec support is focused on capture bring-up
-  - playback path has codec init support but no validated speaker demo yet
+  - integrated record/play mode still rebuilds transports in the example instead of through a shared session API
 - Next step:
   - add a reusable audio session API that separates codec init, record, and playback roles
-  - add a minimal speaker playback demo driven by I2S TX
+  - preserve the validated time-sliced record/play transport model while moving it into the library
 
 ## Audio Recording To SD
 
@@ -106,16 +107,20 @@ Status labels:
   - known-good auto-record WAV demo
   - key-triggered RAM recording demo
   - key-triggered double-buffer stream-to-SD demo
+  - RAM-only integrated record-and-play validation demo
 - Related files:
   - [src/bin/audio_record_wav.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav.rs:1)
   - [src/bin/audio_record_wav_key.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav_key.rs:1)
   - [src/bin/audio_record_wav_stream.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav_stream.rs:1)
+  - [src/bin/audio_record_play_ram.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_play_ram.rs:1)
   - [docs/pitfalls/audio-key-recording.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/audio-key-recording.md:1)
+  - [docs/pitfalls/audio-record-play-ram.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/audio-record-play-ram.md:1)
   - [docs/pitfalls/audio-recording-format-mismatch.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/audio-recording-format-mismatch.md:1)
 - Current capability detail:
   - `audio_record_wav`: record to RAM, save after stop
   - `audio_record_wav_key`: key start/stop, record to RAM, save after stop
   - `audio_record_wav_stream`: two-buffer capture, writer task appends to the same WAV file continuously
+  - `audio_record_play_ram`: record to RAM, play back from RAM in the same binary
 - Known issues:
   - the three demos still duplicate a lot of audio/session/UI setup
   - stream demo UI and key demo UI are separate implementations
