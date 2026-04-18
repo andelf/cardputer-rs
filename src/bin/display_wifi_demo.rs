@@ -145,7 +145,14 @@ async fn main(spawner: Spawner) -> ! {
 
     draw_ui(
         &mut display,
-        &UiState::new("Display + WiFi", "Booting", "", "", "Preparing radio", Rgb565::CYAN),
+        &UiState::new(
+            "Display + WiFi",
+            "Booting",
+            "",
+            "",
+            "Preparing radio",
+            Rgb565::CYAN,
+        ),
     )
     .expect("failed to draw boot UI");
 
