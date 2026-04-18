@@ -41,6 +41,8 @@ const MAX_WAV_SCAN: usize = 128;
 const HEADER_BYTES: usize = 4096;
 const DMA_TX_BYTES: usize = 4 * 4092;
 const MONO_STAGE_BYTES: usize = DMA_TX_BYTES / 2;
+const DEFAULT_VOLUME_PERCENT: u8 = 80;
+const VOLUME_STEP_PERCENT: u8 = 5;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -60,6 +62,7 @@ struct UiState {
     mode: UiMode,
     selected: usize,
     files: Vec<WavFileEntry, MAX_WAV_FILES>,
+    volume_percent: u8,
     title: String<24>,
     info: String<48>,
     footer: String<48>,
@@ -72,6 +75,7 @@ impl UiState {
             mode: UiMode::Browsing,
             selected: 0,
             files: Vec::new(),
+            volume_percent: DEFAULT_VOLUME_PERCENT,
             title: String::new(),
             info: String::new(),
             footer: String::new(),
@@ -130,7 +134,7 @@ async fn main(spawner: Spawner) -> ! {
         .init_speaker_path()
         .expect("failed to init ES8311 speaker path");
     codec
-        .set_output_volume(80)
+        .set_output_volume(DEFAULT_VOLUME_PERCENT)
         .expect("failed to set ES8311 output volume");
     let i2c = codec.release();
 
@@ -196,6 +200,27 @@ async fn main(spawner: Spawner) -> ! {
                     };
                     refresh_selection_info(&volume_mgr, root_dir, &mut ui, &mut header_buf);
                     draw_ui(&mut display, &ui).expect("failed to redraw WAV player UI");
+                }
+                Key::Special(SpecialKey::Up) | Key::Special(SpecialKey::Right) => {
+                    if ui.volume_percent < 100 {
+                        ui.volume_percent = (ui.volume_percent + VOLUME_STEP_PERCENT).min(100);
+                        info!("player volume set to {}%", ui.volume_percent);
+                        keyboard = apply_browsing_volume(keyboard, ui.volume_percent);
+                        refresh_selection_info(&volume_mgr, root_dir, &mut ui, &mut header_buf);
+                        draw_ui(&mut display, &ui)
+                            .expect("failed to redraw WAV player UI after volume increase");
+                    }
+                }
+                Key::Special(SpecialKey::Down) | Key::Special(SpecialKey::Left) => {
+                    if ui.volume_percent > 0 {
+                        ui.volume_percent =
+                            ui.volume_percent.saturating_sub(VOLUME_STEP_PERCENT);
+                        info!("player volume set to {}%", ui.volume_percent);
+                        keyboard = apply_browsing_volume(keyboard, ui.volume_percent);
+                        refresh_selection_info(&volume_mgr, root_dir, &mut ui, &mut header_buf);
+                        draw_ui(&mut display, &ui)
+                            .expect("failed to redraw WAV player UI after volume decrease");
+                    }
                 }
                 Key::Special(SpecialKey::Enter) => {
                     if let Some(file_entry) = ui.selected_file().cloned() {
@@ -291,7 +316,8 @@ fn play_selected_wav<'a, D>(
     file.seek_from_start(format.data_offset)
         .expect("failed to seek to WAV data");
 
-    apply_speaker_rate(codec, &format).expect("failed to configure speaker sample rate");
+    apply_speaker_rate(codec, &format, ui.volume_percent)
+        .expect("failed to configure speaker sample rate");
     info!(
         "play WAV start: file={} input_rate={} output_rate={} ch={} bits={}",
         file_name,
@@ -313,8 +339,8 @@ fn play_selected_wav<'a, D>(
     };
     let _ = write!(
         ui.footer,
-        "Play {} {}Hz {}-bit",
-        channels, format.sample_rate_hz, format.bits_per_sample
+        "Play {} {}Hz {}-bit V{}%",
+        channels, format.sample_rate_hz, format.bits_per_sample, ui.volume_percent
     );
     draw_ui(display, ui).expect("failed to draw playing WAV UI");
 
@@ -374,6 +400,24 @@ fn drain_keyboard(keyboard: &mut Tca8418Keyboard<cardputer_rs::board::BoardI2c>)
     {}
 }
 
+fn apply_browsing_volume(
+    keyboard: Tca8418Keyboard<cardputer_rs::board::BoardI2c>,
+    volume_percent: u8,
+) -> Tca8418Keyboard<cardputer_rs::board::BoardI2c> {
+    let (i2c, modifiers) = keyboard.release_with_modifiers();
+    let mut codec = Es8311::new(i2c);
+    codec
+        .set_output_volume(volume_percent)
+        .expect("failed to update ES8311 output volume");
+    let i2c = codec.release();
+    let mut keyboard = Tca8418Keyboard::new_with_modifiers(i2c, modifiers);
+    keyboard
+        .init()
+        .expect("failed to reinit keyboard after volume change");
+    drain_keyboard(&mut keyboard);
+    keyboard
+}
+
 fn scan_wav_files(volume_mgr: &SdVolumeManager<'_>, root_dir: RawDirectory, ui: &mut UiState) {
     ui.files.clear();
     ui.skipped_overflow = 0;
@@ -414,8 +458,8 @@ fn refresh_selection_info(
 
     if ui.files.is_empty() {
         let _ = ui.title.push_str("No WAV files");
-        let _ = ui.info.push_str("Root dir has no .WAV");
-        let _ = ui.footer.push_str("Copy WAV to SD root");
+        let _ = write!(ui.info, "Copy WAV to SD  V{}%", ui.volume_percent);
+        let _ = ui.footer.push_str("Fn+Arrows volume");
         return;
     }
 
@@ -438,34 +482,38 @@ fn refresh_selection_info(
             };
             let _ = write!(
                 ui.info,
-                "{} {} {}-bit {}",
-                format.sample_rate_hz, channels, format.bits_per_sample, size
+                "{} {} {}b {} V{}%",
+                format.sample_rate_hz,
+                channels,
+                format.bits_per_sample,
+                size,
+                ui.volume_percent
             );
             if ui.skipped_overflow > 0 {
                 let _ = write!(
                     ui.footer,
-                    "Tab/Bksp browse  Enter play  more{}",
+                    "Fn+Arrows vol  more{}",
                     ui.skipped_overflow
                 );
             } else {
-                let _ = ui.footer.push_str("Tab next  Bksp prev  Enter play");
+                let _ = ui.footer.push_str("Tab/Bksp file  Enter play");
             }
         }
         Ok(format) => {
             let _ = write!(
                 ui.info,
-                "{}  unsupported {}Hz ch{} {}-bit fmt{}",
+                "{} bad {}Hz c{} {}b V{}%",
                 size,
                 format.sample_rate_hz,
                 format.channels,
                 format.bits_per_sample,
-                format.audio_format
+                ui.volume_percent
             );
-            let _ = ui.footer.push_str("Need PCM16 mono/stereo @16k/48k");
+            let _ = ui.footer.push_str("Need PCM16 16k/48k");
         }
         Err(_) => {
-            let _ = write!(ui.info, "{}  invalid WAV header", size);
-            let _ = ui.footer.push_str("Header bad or file empty");
+            let _ = write!(ui.info, "{} bad header V{}%", size, ui.volume_percent);
+            let _ = ui.footer.push_str("Fn+Arrows volume");
         }
     }
 }
@@ -527,10 +575,11 @@ fn describe_wav_prefix(bytes: &[u8]) -> String<192> {
 fn apply_speaker_rate(
     codec: &mut Es8311<cardputer_rs::board::BoardI2c>,
     format: &WavFormat,
+    volume_percent: u8,
 ) -> Result<(), <cardputer_rs::board::BoardI2c as embedded_hal::i2c::ErrorType>::Error> {
     let _ = format;
     codec.init_speaker_path()?;
-    codec.set_output_volume(80)
+    codec.set_output_volume(volume_percent)
 }
 
 fn speaker_unit_config(sample_rate_hz: u32) -> UnitConfig {

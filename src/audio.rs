@@ -68,19 +68,16 @@ where
         self.write_reg(RESET_REG00, 0x00)?;
         self.write_reg(RESET_REG00, 0x80)?;
 
-        self.configure_clock_for_16khz_from_sclk()?;
-        self.configure_i2s_16bit()?;
-
+        // Match the verified Cardputer-Adv microphone bring-up sequence first.
+        self.write_reg(CLK_MANAGER_REG01, 0xBA)?;
+        self.write_reg(CLK_MANAGER_REG02, 0x18)?;
         self.write_reg(SYSTEM_REG0D, 0x01)?;
         self.write_reg(SYSTEM_REG0E, 0x02)?;
+        self.write_reg(SYSTEM_REG14, 0x10)?;
+        self.write_reg(ADC_REG17, 0xBF)?;
+        self.write_reg(ADC_REG1C, 0x6A)?;
         self.write_reg(SYSTEM_REG12, 0x00)?;
         self.write_reg(SYSTEM_REG13, 0x10)?;
-        self.write_reg(ADC_REG1C, 0x6A)?;
-        self.write_reg(DAC_REG37, 0x08)?;
-
-        self.enable_analog_microphone()?;
-        self.set_microphone_gain_db(24)?;
-        self.set_output_volume(0)?;
 
         Ok(())
     }
@@ -127,11 +124,6 @@ where
             ((u16::from(volume) * 256) / 100).saturating_sub(1) as u8
         };
         self.write_reg(DAC_REG32, reg)
-    }
-
-    fn enable_analog_microphone(&mut self) -> Result<(), E> {
-        self.write_reg(ADC_REG17, 0xC8)?;
-        self.write_reg(SYSTEM_REG14, 0x1A)
     }
 
     fn configure_i2s_16bit(&mut self) -> Result<(), E> {

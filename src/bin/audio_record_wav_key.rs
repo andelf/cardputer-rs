@@ -17,6 +17,7 @@ use cardputer_rs::{
         SaveStats, WaveformState, build_record_file_name, kib_per_s, read_current_sequence,
         save_pcm_mono_wav, write_current_sequence,
     },
+    recording_decode::decode_pcm16_stereo_average,
     sdcard::{SdFatCard, SdSpiDevice, new_volume_manager},
 };
 use embassy_executor::Spawner;
@@ -269,7 +270,7 @@ async fn main(spawner: Spawner) -> ! {
                                         .pop(&mut raw[..available])
                                         .expect("failed to pop I2S samples");
                                     let sample_count =
-                                        decode_pcm16_stereo_peak(&raw[..popped], &mut pcm);
+                                        decode_pcm16_stereo_average(&raw[..popped], &mut pcm);
                                     let remaining = TARGET_SAMPLES
                                         .saturating_sub(ui.meter.samples_recorded as usize);
                                     let write_count = sample_count.min(remaining);
@@ -328,27 +329,6 @@ async fn main(spawner: Spawner) -> ! {
             }
         }
     }
-}
-
-fn decode_pcm16_stereo_peak(input: &[u8], output: &mut [i16]) -> usize {
-    let mut count = 0;
-
-    for frame in input.chunks_exact(4) {
-        if count == output.len() {
-            break;
-        }
-
-        let left = i16::from_le_bytes([frame[0], frame[1]]);
-        let right = i16::from_le_bytes([frame[2], frame[3]]);
-        output[count] = if left.saturating_abs() >= right.saturating_abs() {
-            left
-        } else {
-            right
-        };
-        count += 1;
-    }
-
-    count
 }
 
 fn draw_static_ui<D>(display: &mut D) -> Result<(), D::Error>

@@ -111,6 +111,7 @@ Status labels:
   - [src/bin/audio_record_wav_key.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav_key.rs:1)
   - [src/bin/audio_record_wav_stream.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav_stream.rs:1)
   - [docs/pitfalls/audio-key-recording.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/audio-key-recording.md:1)
+  - [docs/pitfalls/audio-recording-format-mismatch.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/audio-recording-format-mismatch.md:1)
 - Current capability detail:
   - `audio_record_wav`: record to RAM, save after stop
   - `audio_record_wav_key`: key start/stop, record to RAM, save after stop

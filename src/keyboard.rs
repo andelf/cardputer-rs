@@ -83,9 +83,13 @@ where
     I2C: I2c<Error = E>,
 {
     pub fn new(i2c: I2C) -> Self {
+        Self::new_with_modifiers(i2c, ModifierState::default())
+    }
+
+    pub fn new_with_modifiers(i2c: I2C, modifiers: ModifierState) -> Self {
         Self {
             i2c,
-            modifiers: ModifierState::default(),
+            modifiers,
         }
     }
 
@@ -117,6 +121,10 @@ where
 
     pub fn release(self) -> I2C {
         self.i2c
+    }
+
+    pub fn release_with_modifiers(self) -> (I2C, ModifierState) {
+        (self.i2c, self.modifiers)
     }
 
     pub fn modifiers(&self) -> ModifierState {
