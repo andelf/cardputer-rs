@@ -81,6 +81,7 @@
 - `display_colors`
 - `display_demo`
 - `display_wifi_demo`
+- `wifi_httpd_sd_demo`
 - `wifi_terminal_demo`
 - `wifi_telnet_demo`
 - `i2c_scan`
@@ -126,6 +127,12 @@ Telnet server demo:
 
 ```bash
 WIFI_SSID="your-ssid" WIFI_PASS="your-pass" cargo run --bin wifi_telnet_demo
+```
+
+HTTP server from SD card:
+
+```bash
+WIFI_SSID="your-ssid" WIFI_PASS="your-pass" cargo run --bin wifi_httpd_sd_demo
 ```
 
 Terminal UI demo:
