@@ -1,6 +1,7 @@
 #![no_std]
 
 pub mod audio;
+pub mod battery;
 pub mod board;
 pub mod display;
 pub mod imu;

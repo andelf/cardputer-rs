@@ -68,6 +68,8 @@ pub struct AudioParts {
 pub struct Board {
     pub delay: Delay,
     pub display: DisplayParts,
+    pub adc1: peripherals::ADC1<'static>,
+    pub battery_adc: peripherals::GPIO10<'static>,
     pub i2c: BoardI2c,
     pub sd: SdParts,
     pub audio: AudioParts,
@@ -134,6 +136,8 @@ impl Board {
         Self {
             delay: Delay::new(),
             display,
+            adc1: peripherals.ADC1,
+            battery_adc: peripherals.GPIO10,
             i2c,
             sd,
             audio,
