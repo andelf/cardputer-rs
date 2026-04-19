@@ -93,6 +93,7 @@ Status labels:
   - [src/audio.rs](/Users/mono/Elec/ESP/cardputer-rs/src/audio.rs:1)
   - [src/bin/audio_record_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_demo.rs:1)
   - [docs/pitfalls/audio-record-play-ram.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/audio-record-play-ram.md:1)
+  - [docs/pitfalls/sdcard-raw-handle-lifetime.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/sdcard-raw-handle-lifetime.md:1)
 - Known issues:
   - audio codec support is focused on capture bring-up
   - integrated record/play mode still rebuilds transports in the example instead of through a shared session API
@@ -108,19 +109,23 @@ Status labels:
   - key-triggered RAM recording demo
   - key-triggered double-buffer stream-to-SD demo
   - RAM-only integrated record-and-play validation demo
+  - SD-backed integrated record-stream-plus-playback demo
 - Related files:
   - [src/bin/audio_record_wav.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav.rs:1)
   - [src/bin/audio_record_wav_key.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav_key.rs:1)
   - [src/bin/audio_record_wav_stream.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav_stream.rs:1)
   - [src/bin/audio_record_play_ram.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_play_ram.rs:1)
+  - [src/bin/audio_record_stream_play_sd.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_stream_play_sd.rs:1)
   - [docs/pitfalls/audio-key-recording.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/audio-key-recording.md:1)
   - [docs/pitfalls/audio-record-play-ram.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/audio-record-play-ram.md:1)
   - [docs/pitfalls/audio-recording-format-mismatch.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/audio-recording-format-mismatch.md:1)
+  - [docs/pitfalls/sdcard-raw-handle-lifetime.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/sdcard-raw-handle-lifetime.md:1)
 - Current capability detail:
   - `audio_record_wav`: record to RAM, save after stop
   - `audio_record_wav_key`: key start/stop, record to RAM, save after stop
   - `audio_record_wav_stream`: two-buffer capture, writer task appends to the same WAV file continuously
   - `audio_record_play_ram`: record to RAM, play back from RAM in the same binary
+  - `audio_record_stream_play_sd`: stream to WAV, browse saved files, play selected file
 - Known issues:
   - the three demos still duplicate a lot of audio/session/UI setup
   - stream demo UI and key demo UI are separate implementations
@@ -142,11 +147,14 @@ Status labels:
   - [src/sdcard.rs](/Users/mono/Elec/ESP/cardputer-rs/src/sdcard.rs:1)
   - [src/bin/sdcard_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/sdcard_demo.rs:1)
   - [src/bin/sdcard_info.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/sdcard_info.rs:1)
+  - [docs/pitfalls/sdcard-raw-handle-lifetime.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/sdcard-raw-handle-lifetime.md:1)
 - Known issues:
   - `FixedTimeSource` uses a fixed timestamp
   - file naming and sequence logic is duplicated in multiple audio examples
+  - raw-handle helpers are easy to misuse when mixing `Volume`/`Directory` wrappers with `RawVolume`/`RawDirectory`
 - Next step:
   - centralize sequence allocation and optional RTC-backed timestamps in the library
+  - replace raw-handle convenience helpers with ownership-safe APIs
 
 ## Battery ADC
 
