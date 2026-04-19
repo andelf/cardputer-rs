@@ -8,6 +8,7 @@
 extern crate alloc;
 
 use core::fmt::Write;
+use core::ops::Range;
 
 use cardputer_rs::{
     board::{Board, BoardI2c, pins},
@@ -16,9 +17,11 @@ use cardputer_rs::{
     keyboard::{Key, KeyEvent, SpecialKey, Tca8418Keyboard},
 };
 use embassy_executor::Spawner;
+use embassy_embedded_hal::adapter::BlockingAsync;
 use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Timer};
+use embedded_storage::nor_flash::{NorFlash, ReadNorFlash};
 use embedded_graphics::{
     mono_font::{MonoTextStyle, ascii::FONT_10X20, ascii::FONT_6X10},
     pixelcolor::Rgb565,
@@ -28,10 +31,14 @@ use embedded_graphics::{
 };
 use esp_backtrace as _;
 use esp_radio::ble::controller::BleConnector;
+use esp_storage::FlashStorage;
 use heapless::String;
 use log::{info, warn};
+use postcard::{from_bytes, to_slice};
 use rand_chacha::ChaCha8Rng;
 use rand_core::SeedableRng;
+use sequential_storage::{cache::NoCache, map};
+use serde::{Deserialize, Serialize};
 use trouble_host::prelude::*;
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -49,6 +56,8 @@ const MOD_LALT: u8 = 0x04;
 const MOD_LMETA: u8 = 0x08;
 
 static mut DYNAMIC_FB: [Rgb565; DYNAMIC_FB_W * DYNAMIC_FB_H] = [PANEL_BG; DYNAMIC_FB_W * DYNAMIC_FB_H];
+const BOND_BUFFER_BYTES: usize = 128;
+const BOND_FLASH_KEY: u8 = 1;
 
 static HID_REPORT_MAP: [u8; 67] = [
     0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25,
@@ -60,19 +69,19 @@ static HID_REPORT_MAP: [u8; 67] = [
 
 #[gatt_service(uuid = service::HUMAN_INTERFACE_DEVICE)]
 struct HidService {
-    #[characteristic(uuid = "2a4a", read, value = [0x01, 0x01, 0x00, 0x03])]
+    #[characteristic(uuid = "2a4a", read, value = [0x01, 0x01, 0x00, 0x03], permissions(encrypted))]
     hid_info: [u8; 4],
-    #[characteristic(uuid = "2a4b", read, value = HID_REPORT_MAP)]
+    #[characteristic(uuid = "2a4b", read, value = HID_REPORT_MAP, permissions(encrypted))]
     report_map: [u8; 67],
-    #[characteristic(uuid = "2a4c", write_without_response)]
+    #[characteristic(uuid = "2a4c", write_without_response, permissions(encrypted))]
     hid_control_point: u8,
-    #[characteristic(uuid = "2a4e", read, write_without_response, value = 1)]
+    #[characteristic(uuid = "2a4e", read, write_without_response, value = 1, permissions(encrypted))]
     protocol_mode: u8,
-    #[descriptor(uuid = "2908", read, value = [0u8, 1u8])]
-    #[characteristic(uuid = "2a4d", read, notify)]
+    #[descriptor(uuid = "2908", read = encrypted, value = [0u8, 1u8])]
+    #[characteristic(uuid = "2a4d", read, notify, permissions(encrypted))]
     input_keyboard: [u8; 8],
-    #[descriptor(uuid = "2908", read, value = [0u8, 2u8])]
-    #[characteristic(uuid = "2a4d", read, write, write_without_response)]
+    #[descriptor(uuid = "2908", read = encrypted, value = [0u8, 2u8])]
+    #[characteristic(uuid = "2a4d", read, write, write_without_response, permissions(encrypted))]
     output_keyboard: [u8; 1],
 }
 
@@ -80,6 +89,17 @@ struct HidService {
 struct Server {
     hid_service: HidService,
 }
+
+#[derive(Clone, Serialize, Deserialize)]
+struct StoredBondInformation(BondInformation);
+
+#[derive(Clone, Serialize, Deserialize)]
+enum StoredBondRecord {
+    Empty,
+    Bond(StoredBondInformation),
+}
+
+type BondFlash = BlockingAsync<FlashStorage<'static>>;
 
 #[derive(Clone, Copy)]
 struct UiState {
@@ -171,6 +191,7 @@ async fn main(spawner: Spawner) -> ! {
         mut delay,
         display,
         bt,
+        flash,
         i2c,
         ..
     } = Board::init();
@@ -201,12 +222,46 @@ async fn main(spawner: Spawner) -> ! {
 
     let mut resources: HostResources<_, DefaultPacketPool, CONNECTIONS_MAX, L2CAP_CHANNELS_MAX> =
         HostResources::new();
-    let address = Address::random([0xA6, 0x53, 0x34, 0x12, 0xCD, 0x10]);
+    let address = Address::random([0xFF, 0x8F, 0x08, 0x05, 0xE4, 0xFF]);
     let stack = trouble_host::new(controller, &mut resources)
         .set_random_address(address)
         .set_random_generator_seed(&mut rng)
         .set_io_capabilities(IoCapabilities::NoInputNoOutput)
         .build();
+    let flash_storage = FlashStorage::new(flash);
+    let erase_size = <FlashStorage as NorFlash>::ERASE_SIZE as u32;
+    let capacity = flash_storage.capacity() as u32;
+    let storage_range = (capacity - erase_size * 2)..capacity;
+    let mut flash = BlockingAsync::new(flash_storage);
+    let mut bond_cache = NoCache::new();
+    let mut bond_buffer = [0u8; BOND_BUFFER_BYTES];
+    let stored_bond = match map::fetch_item::<u8, &[u8], _>(
+        &mut flash,
+        storage_range.clone(),
+        &mut bond_cache,
+        &mut bond_buffer,
+        &BOND_FLASH_KEY,
+    )
+    .await
+    {
+        Ok(Some(bytes)) => match from_bytes::<StoredBondRecord>(bytes) {
+            Ok(StoredBondRecord::Bond(StoredBondInformation(bond))) => {
+                info!("restoring stored bond");
+                stack.add_bond_information(bond.clone()).expect("failed to restore bond");
+                Some(bond)
+            }
+            Ok(StoredBondRecord::Empty) => None,
+            Err(err) => {
+                warn!("failed to decode bond store: {:?}", err);
+                None
+            }
+        },
+        Ok(None) => None,
+        Err(err) => {
+            warn!("failed to read bond store: {:?}", err);
+            None
+        }
+    };
     let mut peripheral = stack.peripheral();
     let runner = stack.runner();
 
@@ -225,7 +280,7 @@ async fn main(spawner: Spawner) -> ! {
 
     select(
         ble_runner_task(runner),
-        app_loop(&mut display, &mut keyboard, &mut peripheral, &server),
+        app_loop(&mut display, &mut keyboard, &mut peripheral, &server, &mut flash, storage_range, stored_bond),
     )
     .await;
 
@@ -243,11 +298,17 @@ async fn app_loop<'a, D, C>(
     keyboard: &mut Tca8418Keyboard<BoardI2c>,
     peripheral: &mut Peripheral<'a, C, DefaultPacketPool>,
     server: &Server<'a>,
+    flash: &mut BondFlash,
+    storage_range: Range<u32>,
+    mut stored_bond: Option<BondInformation>,
 ) -> !
 where
     D: DrawTarget<Color = Rgb565>,
     C: Controller,
 {
+    let mut cache = NoCache::new();
+    let mut bond_buffer = [0u8; BOND_BUFFER_BYTES];
+
     loop {
         let mut ui = UiState {
             status: "Advertising",
@@ -255,13 +316,25 @@ where
         };
         let _ = draw_dynamic_ui(display, ui);
 
-            match advertise("Cardputer Adv KB", peripheral, server).await {
+        match advertise("Cardputer Adv KB", peripheral, server).await {
             Ok(conn) => {
                 conn.raw().set_bondable(true).expect("failed to set bondable");
                 ui.connected = true;
                 ui.status = "Connected";
                 let _ = draw_dynamic_ui(display, ui);
-                connection_loop(display, keyboard, server, &conn, &mut ui).await;
+                connection_loop(
+                    display,
+                    keyboard,
+                    server,
+                    &conn,
+                    flash,
+                    storage_range.clone(),
+                    &mut cache,
+                    &mut bond_buffer,
+                    &mut stored_bond,
+                    &mut ui,
+                )
+                .await;
                 ui.connected = false;
                 ui.status = "Disconnected";
                 let _ = draw_dynamic_ui(display, ui);
@@ -282,6 +355,11 @@ async fn connection_loop<D, P>(
     keyboard: &mut Tca8418Keyboard<BoardI2c>,
     server: &Server<'_>,
     conn: &GattConnection<'_, '_, P>,
+    flash: &mut BondFlash,
+    storage_range: Range<u32>,
+    cache: &mut NoCache,
+    bond_buffer: &mut [u8],
+    stored_bond: &mut Option<BondInformation>,
     ui: &mut UiState,
 ) where
     D: DrawTarget<Color = Rgb565>,
@@ -296,13 +374,62 @@ async fn connection_loop<D, P>(
                     info!("ble disconnected: {:?}", reason);
                     break;
                 }
-                GattConnectionEvent::PairingComplete { security_level, .. } => {
+                GattConnectionEvent::PairingComplete { security_level, bond } => {
                     info!("pairing complete: {:?}", security_level);
+                    if let Some(bond) = bond {
+                        let record = StoredBondRecord::Bond(StoredBondInformation(bond.clone()));
+                        let mut encoded = [0u8; BOND_BUFFER_BYTES];
+                        match to_slice(&record, &mut encoded) {
+                            Ok(serialized) => {
+                                let serialized: &[u8] = serialized;
+                                if let Err(err) = map::store_item(
+                                    flash,
+                                    storage_range.clone(),
+                                    cache,
+                                    bond_buffer,
+                                    &BOND_FLASH_KEY,
+                                    &serialized,
+                                )
+                                .await
+                                {
+                                    warn!("failed to store bond: {:?}", err);
+                                } else {
+                                    *stored_bond = Some(bond);
+                                    info!("bond information stored");
+                                }
+                            }
+                            Err(err) => warn!("failed to serialize bond: {:?}", err),
+                        }
+                    }
                     ui.status = "Paired";
                     let _ = draw_dynamic_ui(display, *ui);
                 }
                 GattConnectionEvent::PairingFailed(err) => {
                     warn!("pairing failed: {:?}", err);
+                    if stored_bond.take().is_some() {
+                        let record = StoredBondRecord::Empty;
+                        let mut encoded = [0u8; BOND_BUFFER_BYTES];
+                        match to_slice(&record, &mut encoded) {
+                            Ok(serialized) => {
+                                let serialized: &[u8] = serialized;
+                                if let Err(store_err) = map::store_item(
+                                    flash,
+                                    storage_range.clone(),
+                                    cache,
+                                    bond_buffer,
+                                    &BOND_FLASH_KEY,
+                                    &serialized,
+                                )
+                                .await
+                                {
+                                    warn!("failed to clear bond store: {:?}", store_err);
+                                } else {
+                                    info!("cleared stale bond after pairing failure");
+                                }
+                            }
+                            Err(encode_err) => warn!("failed to serialize empty bond record: {:?}", encode_err),
+                        }
+                    }
                     ui.status = "Pair failed";
                     let _ = draw_dynamic_ui(display, *ui);
                 }
@@ -464,42 +591,31 @@ fn encode_key(key: Key) -> Option<(u8, u8)> {
 fn encode_ascii(ch: char) -> Option<(u8, u8)> {
     match ch {
         'a'..='z' => Some((0x04 + (ch as u8 - b'a'), 0)),
-        'A'..='Z' => Some((0x04 + (ch as u8 - b'A'), MOD_LSHIFT)),
+        'A'..='Z' => Some((0x04 + (ch as u8 - b'A'), 0)),
         '1'..='9' => Some((0x1E + (ch as u8 - b'1'), 0)),
         '0' => Some((0x27, 0)),
-        '!' => Some((0x1E, MOD_LSHIFT)),
-        '@' => Some((0x1F, MOD_LSHIFT)),
-        '#' => Some((0x20, MOD_LSHIFT)),
-        '$' => Some((0x21, MOD_LSHIFT)),
-        '%' => Some((0x22, MOD_LSHIFT)),
-        '^' => Some((0x23, MOD_LSHIFT)),
-        '&' => Some((0x24, MOD_LSHIFT)),
-        '*' => Some((0x25, MOD_LSHIFT)),
-        '(' => Some((0x26, MOD_LSHIFT)),
-        ')' => Some((0x27, MOD_LSHIFT)),
+        '!' => Some((0x1E, 0)),
+        '@' => Some((0x1F, 0)),
+        '#' => Some((0x20, 0)),
+        '$' => Some((0x21, 0)),
+        '%' => Some((0x22, 0)),
+        '^' => Some((0x23, 0)),
+        '&' => Some((0x24, 0)),
+        '*' => Some((0x25, 0)),
+        '(' => Some((0x26, 0)),
+        ')' => Some((0x27, 0)),
         ' ' => Some((0x2C, 0)),
-        '-' => Some((0x2D, 0)),
-        '_' => Some((0x2D, MOD_LSHIFT)),
-        '=' => Some((0x2E, 0)),
-        '+' => Some((0x2E, MOD_LSHIFT)),
-        '[' => Some((0x2F, 0)),
-        '{' => Some((0x2F, MOD_LSHIFT)),
-        ']' => Some((0x30, 0)),
-        '}' => Some((0x30, MOD_LSHIFT)),
-        '\\' => Some((0x31, 0)),
-        '|' => Some((0x31, MOD_LSHIFT)),
-        ';' => Some((0x33, 0)),
-        ':' => Some((0x33, MOD_LSHIFT)),
-        '\'' => Some((0x34, 0)),
-        '"' => Some((0x34, MOD_LSHIFT)),
-        '`' => Some((0x35, 0)),
-        '~' => Some((0x35, MOD_LSHIFT)),
-        ',' => Some((0x36, 0)),
-        '<' => Some((0x36, MOD_LSHIFT)),
-        '.' => Some((0x37, 0)),
-        '>' => Some((0x37, MOD_LSHIFT)),
-        '/' => Some((0x38, 0)),
-        '?' => Some((0x38, MOD_LSHIFT)),
+        '-' | '_' => Some((0x2D, 0)),
+        '=' | '+' => Some((0x2E, 0)),
+        '[' | '{' => Some((0x2F, 0)),
+        ']' | '}' => Some((0x30, 0)),
+        '\\' | '|' => Some((0x31, 0)),
+        ';' | ':' => Some((0x33, 0)),
+        '\'' | '"' => Some((0x34, 0)),
+        '`' | '~' => Some((0x35, 0)),
+        ',' | '<' => Some((0x36, 0)),
+        '.' | '>' => Some((0x37, 0)),
+        '/' | '?' => Some((0x38, 0)),
         _ => None,
     }
 }

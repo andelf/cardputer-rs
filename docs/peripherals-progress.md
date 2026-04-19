@@ -210,14 +210,20 @@ Status labels:
 - Hardware: `ESP32-S3` built-in radio
 - Current capability:
   - Wi-Fi demos are already validated on the same radio stack
-  - `BLE HID` keyboard peripheral demo now compiles and uses the validated Cardputer keyboard path
-  - standard 8-byte keyboard input report notifications
-  - advertising / connected state UI
+  - `BLE HID` keyboard peripheral demo now pairs and types on host hardware
+  - validated Cardputer keyboard path feeds standard 8-byte HID keyboard reports
+  - encrypted HID characteristics plus persisted bond restore/save flow
+  - advertising / connected / paired state UI
 - Related files:
   - [src/bin/ble_keyboard_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/ble_keyboard_demo.rs:1)
+  - [docs/pitfalls/ble-hid-keyboard-bonding.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/ble-hid-keyboard-bonding.md:1)
 - Known issues:
-  - current HID demo has no bonding or persisted pairing flow yet
-  - host compatibility still needs on-device verification
+  - current demo is focused on keyboard transport and pairing behavior
+  - host-side coverage still needs broader testing across more desktop and mobile platforms
+  - bond management is still example-local instead of library-level
+- Next step:
+  - extract reusable BLE HID and bond-storage helpers into the library
+  - add a second BLE example such as UART or media keys on top of the same session model
   - radio coexistence strategy with Wi-Fi has not been exercised
 - Next step:
   - validate BLE keyboard behavior on hardware
