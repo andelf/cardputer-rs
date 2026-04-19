@@ -158,14 +158,40 @@ Status labels:
 
 ## Battery ADC
 
-- Status: `Planned`
+- Status: `Done`
 - Hardware: `GPIO10`
 - Current capability:
-  - pin is documented
+  - calibrated `ADC1` battery voltage readout
+  - official-compatible `0..100%` battery level mapping
+  - framebuffer battery UI demo
+- Related files:
+  - [src/battery.rs](/Users/mono/Elec/ESP/cardputer-rs/src/battery.rs:1)
+  - [src/bin/battery_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/battery_demo.rs:1)
 - Known issues:
-  - no measurement demo yet
+  - current implementation shows voltage and estimated level only
+  - charging status is not exposed through the currently verified software path
 - Next step:
-  - add a minimal ADC example and voltage conversion helper
+  - add a reusable status-bar battery widget and low-battery policy helper
+
+## IMU
+
+- Status: `Done`
+- Hardware: `BMI270` on shared I2C `GPIO8/9`
+- Current capability:
+  - chip initialization and config upload
+  - accelerometer / gyroscope / temperature readout
+  - raw-data visualization
+  - `Kalman` filtered demo
+  - framebuffer-based low-flicker rendering
+- Related files:
+  - [src/imu/mod.rs](/Users/mono/Elec/ESP/cardputer-rs/src/imu/mod.rs:1)
+  - [src/bin/imu_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/imu_demo.rs:1)
+  - [src/bin/imu_demo_kalman.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/imu_demo_kalman.rs:1)
+- Known issues:
+  - filtering and UI are still example-local
+  - no gesture or wakeup policy layer yet
+- Next step:
+  - extract reusable filter and motion-event helpers from the demos
 
 ## IR TX
 
@@ -177,6 +203,18 @@ Status labels:
   - no driver or demo exists
 - Next step:
   - determine target protocol scope and add a minimal transmit test
+
+## Bluetooth
+
+- Status: `Planned`
+- Hardware: `ESP32-S3` built-in radio
+- Current capability:
+  - Wi-Fi demos are already validated on the same radio stack
+- Known issues:
+  - no BLE bring-up, pairing, or HID example exists yet
+  - radio coexistence strategy with Wi-Fi has not been exercised
+- Next step:
+  - start with a minimal BLE peripheral demo, then evaluate HID keyboard or BLE UART as the first user-facing workflow
 
 ## Library Structure Notes
 

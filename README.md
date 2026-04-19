@@ -32,20 +32,27 @@
   - `FAT32` 挂载
   - 根目录遍历
   - 创建、追加、删除文件
+- IMU：
+  - `BMI270` 初始化
+  - 加速度、陀螺仪、温度读取
+  - 原始值显示和基础姿态可视化
+  - `Kalman` 滤波示例
+- 电池：
+  - `GPIO10 / ADC1` 电池电压读取
+  - 与官方一致的百分比换算
+  - framebuffer 版无闪动 UI
 - 录音：
   - 波形监视
   - 录到 RAM 再保存 WAV
   - 按键开始/结束录音
   - 双缓冲持续写入单个 WAV
+  - RAM 一体化录音回放
+  - SD 一体化录音、浏览、回放
 - 播放：
   - 连续正弦波播放
   - WAV 文件解析和基本播放链路
-
-当前重点问题：
-
-- WAV 语音播放可以出声，语速正常，失真严重
-- 该问题已经记录在 [docs/backlog.md](/Users/mono/Elec/ESP/cardputer-rs/docs/backlog.md:1)
-- 当前判断更偏向播放链路，而不是 WAV 容器格式
+  - 音量调节
+  - 录音文件回放链路
 
 当前 Wi‑Fi 状态：
 
@@ -70,6 +77,7 @@
 - I2C shared bus: `GPIO8/9`
 - Keyboard interrupt: `GPIO11`
 - Audio I2S: `GPIO41/43/42/46`
+- Battery ADC: `GPIO10`
 - microSD CS: `GPIO12`
 - IR TX: `GPIO44`
 
@@ -87,12 +95,20 @@
 - `i2c_scan`
 - `keyboard_demo`
 
+传感器与电源：
+
+- `imu_demo`
+- `imu_demo_kalman`
+- `battery_demo`
+
 录音与播放：
 
 - `audio_record_demo`
 - `audio_record_wav`
 - `audio_record_wav_key`
 - `audio_record_wav_stream`
+- `audio_record_play_ram`
+- `audio_record_stream_play_sd`
 - `audio_play_tone`
 - `audio_play_wav`
 - `audio_inspect_wav`
@@ -184,6 +200,6 @@ espflash monitor --chip esp32s3 --port /dev/cu.usbmodem101 --monitor-baud 115200
 
 ## Notes
 
-- 当前 `audio_play_wav` 和若干检查例子仍处于迭代阶段。
-- 录音链路已经比播放链路更稳定。
-- 当前工作区里还保留未提交的调试与检查例子，提交前需要再做一次整理。
+- 当前仓库的板载核心外设已经覆盖：显示、键盘、SD、音频、IMU、电池 ADC。
+- 仍然缺少的板载方向主要是 `IR TX`，以及尚未开始的 `Bluetooth` 示例。
+- 当前最值得继续沉淀的是共享 bring-up / session API，把 `src/bin/*` 进一步收成 thin frontend。
