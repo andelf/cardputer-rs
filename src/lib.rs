@@ -3,6 +3,7 @@
 pub mod audio;
 pub mod board;
 pub mod display;
+pub mod imu;
 pub mod keyboard;
 pub mod recording;
 pub mod recording_decode;
