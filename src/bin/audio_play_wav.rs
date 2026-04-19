@@ -142,7 +142,7 @@ async fn main(spawner: Spawner) -> ! {
 
     let sdcard = new_sdcard(sd_spi, sd_cs);
     let volume_mgr = new_volume_manager(sdcard);
-    let root_dir = open_raw_root_dir0(&volume_mgr);
+    let root_dir = unsafe { open_raw_root_dir0(&volume_mgr) };
 
     let (_, _, tx_buffer, tx_descriptors) = dma_buffers!(0, DMA_TX_BYTES);
     let i2s = I2s::new(

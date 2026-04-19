@@ -97,7 +97,7 @@ async fn main(spawner: Spawner) -> ! {
 
     let sdcard = new_sdcard(sd_spi, sd_cs);
     let volume_mgr = new_volume_manager(sdcard);
-    let root_dir = open_raw_root_dir0(&volume_mgr);
+    let root_dir = unsafe { open_raw_root_dir0(&volume_mgr) };
 
     let mut ui = UiState::new();
     scan_wav_files(&volume_mgr, root_dir, &mut ui);

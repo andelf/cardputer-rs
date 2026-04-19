@@ -87,7 +87,28 @@ pub fn open_volume0<'a>(volume_mgr: &'a SdVolumeManager<'a>) -> SdVolume<'a> {
         .expect("failed to open SD volume 0")
 }
 
-pub fn open_raw_root_dir0<'a>(volume_mgr: &'a SdVolumeManager<'a>) -> RawDirectory {
+/// Opens the root directory of volume 0 as a raw handle.
+///
+/// # Safety
+///
+/// This helper intentionally converts a droppable [`SdVolume`] into a
+/// [`embedded_sdmmc::RawVolume`] through `Volume::to_raw_volume(self)`.
+/// That conversion consumes the safe `Volume` wrapper and prevents its `Drop`
+/// path from running. The caller therefore owns the full lifetime management
+/// of every raw handle created from this point onward.
+///
+/// Required caller invariants:
+///
+/// - Close the returned [`RawDirectory`] with `VolumeManager::close_dir`.
+/// - Close the corresponding raw volume with `VolumeManager::close_volume`.
+/// - Do not open volume 0 again until both raw handles are closed.
+/// - Keep the raw handle usage scoped and balanced in one control path.
+///
+/// This project is built with `MAX_OPEN_VOLUMES = 1`, so leaking the raw
+/// volume behind this helper will quickly trigger `TooManyOpenVolumes`.
+/// Prefer explicit `open_volume0(...).to_raw_volume()` plus manual
+/// `open_root_dir` / `close_dir` / `close_volume` in new code.
+pub unsafe fn open_raw_root_dir0<'a>(volume_mgr: &'a SdVolumeManager<'a>) -> RawDirectory {
     let volume = open_volume0(volume_mgr);
     let raw_volume = volume.to_raw_volume();
     volume_mgr
