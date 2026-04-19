@@ -35,6 +35,7 @@ use esp_hal::{
     delay::Delay,
     gpio::{Level, Output, OutputConfig},
     i2c::master::{Config as I2cConfig, I2c},
+    interrupt::software::SoftwareInterruptControl,
     rng::Rng,
     spi::{
         Mode,
@@ -43,7 +44,7 @@ use esp_hal::{
     time::Rate,
     timer::timg::TimerGroup,
 };
-use esp_radio::wifi::{self, AuthMethod, ClientConfig, ModeConfig, WifiDevice};
+use esp_radio::wifi::{self, AuthenticationMethod, Config as WifiConfig, Interface, WifiController, sta::StationConfig};
 use heapless::{String, Vec};
 use log::{info, warn};
 use static_cell::StaticCell;
@@ -381,7 +382,8 @@ async fn main(spawner: Spawner) -> ! {
     esp_alloc::heap_allocator!(size: 32 * 1024);
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
-    esp_rtos::start(timg0.timer0);
+    let sw_int = SoftwareInterruptControl::new(peripherals.SW_INTERRUPT);
+    esp_rtos::start(timg0.timer0, sw_int.software_interrupt0);
 
     let _backlight = Output::new(peripherals.GPIO38, Level::High, OutputConfig::default());
     let rst = Output::new(peripherals.GPIO33, Level::High, OutputConfig::default());
@@ -444,29 +446,28 @@ async fn main(spawner: Spawner) -> ! {
         }
     }
 
-    let radio = mk_static!(esp_radio::Controller<'static>, esp_radio::init().unwrap());
-    let (mut controller, interfaces) = wifi::new(radio, peripherals.WIFI, Default::default())
+    let (mut controller, interfaces) = wifi::new(peripherals.WIFI, Default::default())
         .expect("failed to init wifi controller");
 
     let rng = Rng::new();
     let seed = (rng.random() as u64) << 32 | rng.random() as u64;
     let resources = mk_static!(StackResources<4>, StackResources::<4>::new());
     let (stack, runner) = embassy_net::new(
-        interfaces.sta,
+        interfaces.station,
         embassy_net::Config::dhcpv4(Default::default()),
         resources,
         seed,
     );
     spawner.spawn(net_task(runner)).unwrap();
 
-    let mut client_config = ClientConfig::default()
+    let mut station_config = StationConfig::default()
         .with_ssid(AllocString::from(ssid))
         .with_password(AllocString::from(pass));
     if pass.is_empty() {
-        client_config = client_config.with_auth_method(AuthMethod::None);
+        station_config = station_config.with_auth_method(AuthenticationMethod::None);
     }
     controller
-        .set_config(&ModeConfig::Client(client_config))
+        .set_config(&WifiConfig::Station(station_config))
         .expect("failed to set wifi station config");
 
     term.link_state = LinkState::Connecting;
@@ -482,7 +483,7 @@ async fn main(spawner: Spawner) -> ! {
 
     loop {
         match controller.connect_async().await {
-            Ok(()) => {
+            Ok(_) => {
                 stack.wait_config_up().await;
                 let ip = current_ip_str_from_stack(&stack);
                 term.set_ip(&ip);
@@ -523,13 +524,13 @@ async fn main(spawner: Spawner) -> ! {
 }
 
 #[embassy_executor::task]
-async fn net_task(mut runner: Runner<'static, WifiDevice<'static>>) {
+async fn net_task(mut runner: Runner<'static, Interface<'static>>) {
     runner.run().await
 }
 
 async fn run_terminal_session<D>(
     stack: &Stack<'static>,
-    controller: &mut wifi::WifiController<'static>,
+    controller: &mut WifiController<'static>,
     keyboard: &mut Tca8418Keyboard<impl embedded_hal::i2c::I2c>,
     display: &mut D,
     term: &mut TerminalState,

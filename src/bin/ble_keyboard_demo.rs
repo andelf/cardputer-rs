@@ -17,6 +17,7 @@ use cardputer_rs::{
 };
 use embassy_executor::Spawner;
 use embassy_futures::select::{Either, select};
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Timer};
 use embedded_graphics::{
     mono_font::{MonoTextStyle, ascii::FONT_10X20, ascii::FONT_6X10},
@@ -29,17 +30,11 @@ use esp_backtrace as _;
 use esp_radio::ble::controller::BleConnector;
 use heapless::String;
 use log::{info, warn};
-use static_cell::StaticCell;
+use rand_chacha::ChaCha8Rng;
+use rand_core::SeedableRng;
 use trouble_host::prelude::*;
 
 esp_bootloader_esp_idf::esp_app_desc!();
-
-macro_rules! mk_static {
-    ($t:ty, $val:expr) => {{
-        static CELL: StaticCell<$t> = StaticCell::new();
-        CELL.init($val)
-    }};
-}
 
 const CONNECTIONS_MAX: usize = 1;
 const L2CAP_CHANNELS_MAX: usize = 4;
@@ -81,7 +76,7 @@ struct HidService {
     output_keyboard: [u8; 1],
 }
 
-#[gatt_server(mutex_type = esp_sync::RawMutex)]
+#[gatt_server(mutex_type = CriticalSectionRawMutex)]
 struct Server {
     hid_service: HidService,
 }
@@ -195,16 +190,25 @@ async fn main(spawner: Spawner) -> ! {
     draw_static_ui(&mut display).expect("failed to draw BLE keyboard static UI");
     draw_dynamic_ui(&mut display, UiState::default()).expect("failed to draw boot UI");
 
-    let radio = mk_static!(esp_radio::Controller<'static>, esp_radio::init().expect("failed to init radio"));
-    let connector = BleConnector::new(radio, bt, Default::default()).expect("failed to init BLE connector");
+    let connector = BleConnector::new(bt, Default::default()).expect("failed to init BLE connector");
     let controller: ExternalController<_, 20> = ExternalController::new(connector);
+    let mut seed = [0u8; 32];
+    let entropy = esp_hal::rng::Rng::new();
+    for chunk in seed.chunks_exact_mut(4) {
+        chunk.copy_from_slice(&entropy.random().to_le_bytes());
+    }
+    let mut rng = ChaCha8Rng::from_seed(seed);
 
-    let mut resources: HostResources<DefaultPacketPool, CONNECTIONS_MAX, L2CAP_CHANNELS_MAX> = HostResources::new();
+    let mut resources: HostResources<_, DefaultPacketPool, CONNECTIONS_MAX, L2CAP_CHANNELS_MAX> =
+        HostResources::new();
     let address = Address::random([0xA6, 0x53, 0x34, 0x12, 0xCD, 0x10]);
-    let stack = trouble_host::new(controller, &mut resources).set_random_address(address);
-    let host = stack.build();
-    let mut peripheral = host.peripheral;
-    let runner = host.runner;
+    let stack = trouble_host::new(controller, &mut resources)
+        .set_random_address(address)
+        .set_random_generator_seed(&mut rng)
+        .set_io_capabilities(IoCapabilities::NoInputNoOutput)
+        .build();
+    let mut peripheral = stack.peripheral();
+    let runner = stack.runner();
 
     let server = Server::new_with_config(GapConfig::Peripheral(PeripheralConfig {
         name: "Cardputer Adv KB",
@@ -251,8 +255,9 @@ where
         };
         let _ = draw_dynamic_ui(display, ui);
 
-        match advertise("Cardputer Adv KB", peripheral, server).await {
+            match advertise("Cardputer Adv KB", peripheral, server).await {
             Ok(conn) => {
+                conn.raw().set_bondable(true).expect("failed to set bondable");
                 ui.connected = true;
                 ui.status = "Connected";
                 let _ = draw_dynamic_ui(display, ui);
@@ -291,8 +296,31 @@ async fn connection_loop<D, P>(
                     info!("ble disconnected: {:?}", reason);
                     break;
                 }
+                GattConnectionEvent::PairingComplete { security_level, .. } => {
+                    info!("pairing complete: {:?}", security_level);
+                    ui.status = "Paired";
+                    let _ = draw_dynamic_ui(display, *ui);
+                }
+                GattConnectionEvent::PairingFailed(err) => {
+                    warn!("pairing failed: {:?}", err);
+                    ui.status = "Pair failed";
+                    let _ = draw_dynamic_ui(display, *ui);
+                }
                 GattConnectionEvent::Gatt { event } => {
-                    match event.accept() {
+                    let requires_security = match &event {
+                        GattEvent::Read(read) => is_hid_handle(server, read.handle()),
+                        GattEvent::Write(write) => is_hid_handle(server, write.handle()),
+                        _ => false,
+                    };
+                    let secured = conn.raw().security_level().map(|level| level.encrypted()).unwrap_or(false);
+
+                    let reply = if requires_security && !secured {
+                        event.reject(AttErrorCode::INSUFFICIENT_AUTHENTICATION)
+                    } else {
+                        event.accept()
+                    };
+
+                    match reply {
                         Ok(reply) => reply.send().await,
                         Err(err) => warn!("gatt reply failed: {:?}", err),
                     }
@@ -343,6 +371,18 @@ async fn connection_loop<D, P>(
     }
 }
 
+fn is_hid_handle(server: &Server<'_>, handle: u16) -> bool {
+    [
+        server.hid_service.hid_info.handle,
+        server.hid_service.report_map.handle,
+        server.hid_service.hid_control_point.handle,
+        server.hid_service.protocol_mode.handle,
+        server.hid_service.input_keyboard.handle,
+        server.hid_service.output_keyboard.handle,
+    ]
+    .contains(&handle)
+}
+
 async fn send_hid_report<P: PacketPool>(
     server: &Server<'_>,
     conn: &GattConnection<'_, '_, P>,
@@ -362,7 +402,7 @@ async fn advertise<'values, 'server, C: Controller>(
     let len = AdStructure::encode_slice(
         &[
             AdStructure::Flags(LE_GENERAL_DISCOVERABLE | BR_EDR_NOT_SUPPORTED),
-            AdStructure::ServiceUuids16(&[service::HUMAN_INTERFACE_DEVICE.to_le_bytes()]),
+            AdStructure::IncompleteServiceUuids16(&[service::HUMAN_INTERFACE_DEVICE.to_le_bytes()]),
             AdStructure::CompleteLocalName(name.as_bytes()),
         ],
         &mut advertiser_data,

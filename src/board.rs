@@ -4,6 +4,7 @@ use esp_hal::{
     delay::Delay,
     gpio::{Level, Output, OutputConfig},
     i2c::master::{Config as I2cConfig, I2c},
+    interrupt::software::SoftwareInterruptControl,
     peripherals,
     spi::{
         Mode,
@@ -83,7 +84,8 @@ impl Board {
         let peripherals = esp_hal::init(config);
 
         let timg0 = TimerGroup::new(peripherals.TIMG0);
-        esp_rtos::start(timg0.timer0);
+        let sw_int = SoftwareInterruptControl::new(peripherals.SW_INTERRUPT);
+        esp_rtos::start(timg0.timer0, sw_int.software_interrupt0);
 
         let display = DisplayParts {
             backlight: Output::new(peripherals.GPIO38, Level::High, OutputConfig::default()),

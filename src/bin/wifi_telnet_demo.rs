@@ -29,6 +29,7 @@ use esp_hal::{
     clock::CpuClock,
     delay::Delay,
     gpio::{Level, Output, OutputConfig},
+    interrupt::software::SoftwareInterruptControl,
     rng::Rng,
     spi::{
         Mode,
@@ -37,7 +38,7 @@ use esp_hal::{
     time::Rate,
     timer::timg::TimerGroup,
 };
-use esp_radio::wifi::{self, AuthMethod, ClientConfig, ModeConfig, WifiDevice};
+use esp_radio::wifi::{self, AuthenticationMethod, Config as WifiConfig, Interface, WifiController, sta::StationConfig};
 use log::{info, warn};
 use static_cell::StaticCell;
 
@@ -106,7 +107,8 @@ async fn main(spawner: Spawner) -> ! {
     esp_alloc::heap_allocator!(size: 32 * 1024);
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
-    esp_rtos::start(timg0.timer0);
+    let sw_int = SoftwareInterruptControl::new(peripherals.SW_INTERRUPT);
+    esp_rtos::start(timg0.timer0, sw_int.software_interrupt0);
 
     let _backlight = Output::new(peripherals.GPIO38, Level::High, OutputConfig::default());
 
@@ -154,10 +156,8 @@ async fn main(spawner: Spawner) -> ! {
     )
     .expect("failed to draw boot UI");
 
-    let radio = mk_static!(esp_radio::Controller<'static>, esp_radio::init().unwrap());
-    let (mut controller, interfaces) = wifi::new(radio, peripherals.WIFI, Default::default())
+    let (mut controller, interfaces) = wifi::new(peripherals.WIFI, Default::default())
         .expect("failed to init wifi controller");
-    register_wifi_event_handlers();
 
     let (ssid, pass) = match (WIFI_SSID, WIFI_PASS) {
         (Some(ssid), Some(pass)) if !ssid.is_empty() => (ssid, pass),
@@ -186,19 +186,18 @@ async fn main(spawner: Spawner) -> ! {
     let seed = (rng.random() as u64) << 32 | rng.random() as u64;
     let net_config = embassy_net::Config::dhcpv4(Default::default());
     let resources = mk_static!(StackResources<4>, StackResources::<4>::new());
-    let (stack, runner) = embassy_net::new(interfaces.sta, net_config, resources, seed);
+    let (stack, runner) = embassy_net::new(interfaces.station, net_config, resources, seed);
     spawner.spawn(net_task(runner)).unwrap();
 
-    let mut client_config = ClientConfig::default()
+    let mut station_config = StationConfig::default()
         .with_ssid(String::from(ssid))
         .with_password(String::from(pass));
     if pass.is_empty() {
-        client_config = client_config.with_auth_method(AuthMethod::None);
+        station_config = station_config.with_auth_method(AuthenticationMethod::None);
     }
-    let station_config = ModeConfig::Client(client_config);
 
     controller
-        .set_config(&station_config)
+        .set_config(&WifiConfig::Station(station_config))
         .expect("failed to set wifi station config");
 
     draw_ui(
@@ -234,7 +233,11 @@ async fn main(spawner: Spawner) -> ! {
 
     loop {
         match controller.connect_async().await {
-            Ok(()) => {
+            Ok(info) => {
+                LAST_CHANNEL.store(info.channel, Ordering::Relaxed);
+                LAST_AUTHMODE.store(auth_mode_code(info.authmode), Ordering::Relaxed);
+                LAST_DISCONNECT_REASON.store(UNKNOWN_U8, Ordering::Relaxed);
+                LAST_DISCONNECT_RSSI.store(UNKNOWN_I8, Ordering::Relaxed);
                 info!("wifi connected to {ssid}, waiting for DHCP...");
                 stack.wait_config_up().await;
 
@@ -278,6 +281,10 @@ async fn main(spawner: Spawner) -> ! {
                 }
             }
             Err(err) => {
+                if let wifi::WifiError::Disconnected(info) = err {
+                    LAST_DISCONNECT_REASON.store(disconnect_reason_code(info.reason), Ordering::Relaxed);
+                    LAST_DISCONNECT_RSSI.store(info.rssi, Ordering::Relaxed);
+                }
                 warn!("wifi connect failed: {err:?}");
                 LAST_IP.store(0, Ordering::Relaxed);
                 draw_ui(
@@ -300,7 +307,7 @@ async fn main(spawner: Spawner) -> ! {
 }
 
 #[embassy_executor::task]
-async fn net_task(mut runner: Runner<'static, WifiDevice<'static>>) {
+async fn net_task(mut runner: Runner<'static, Interface<'static>>) {
     runner.run().await
 }
 
@@ -308,7 +315,7 @@ async fn run_telnet_server<D>(
     stack: &Stack<'static>,
     display: &mut D,
     ssid: &str,
-    controller: &wifi::WifiController<'static>,
+    controller: &WifiController<'static>,
 ) -> Result<(), String>
 where
     D: DrawTarget<Color = Rgb565>,
@@ -496,7 +503,7 @@ async fn handle_telnet_negotiation(
 fn handle_command(
     command: &str,
     ssid: &str,
-    controller: &wifi::WifiController<'static>,
+    controller: &WifiController<'static>,
     ip: String,
     remote: &str,
 ) -> String {
@@ -551,28 +558,7 @@ fn current_ip_str() -> String {
     format!("{}.{}.{}.{}", o[0], o[1], o[2], o[3])
 }
 
-fn register_wifi_event_handlers() {
-    use esp_radio::wifi::event::{EventExt, StaAuthmodeChange, StaConnected, StaDisconnected};
-
-    StaConnected::update_handler(|event| {
-        LAST_CHANNEL.store(event.channel(), Ordering::Relaxed);
-        LAST_AUTHMODE.store(event.authmode(), Ordering::Relaxed);
-        LAST_DISCONNECT_REASON.store(UNKNOWN_U8, Ordering::Relaxed);
-        LAST_DISCONNECT_RSSI.store(UNKNOWN_I8, Ordering::Relaxed);
-    });
-
-    StaDisconnected::update_handler(|event| {
-        LAST_DISCONNECT_REASON.store(event.reason(), Ordering::Relaxed);
-        LAST_DISCONNECT_RSSI.store(event.rssi(), Ordering::Relaxed);
-        LAST_IP.store(0, Ordering::Relaxed);
-    });
-
-    StaAuthmodeChange::update_handler(|event| {
-        LAST_AUTHMODE.store(event.new_mode(), Ordering::Relaxed);
-    });
-}
-
-fn connection_footer(controller: &wifi::WifiController<'_>) -> String {
+fn connection_footer(controller: &WifiController<'_>) -> String {
     let rssi = match controller.rssi() {
         Ok(value) => format!("rssi {value}"),
         Err(_) => String::from("rssi ?"),
@@ -584,6 +570,34 @@ fn connection_footer(controller: &wifi::WifiController<'_>) -> String {
         format!("auth {}  {rssi}", auth_mode_label(auth))
     } else {
         format!("ch {channel}  {}  {rssi}", auth_mode_label(auth))
+    }
+}
+
+fn auth_mode_code(mode: AuthenticationMethod) -> u32 {
+    match mode {
+        AuthenticationMethod::None => 0,
+        AuthenticationMethod::Wep => 1,
+        AuthenticationMethod::Wpa => 2,
+        AuthenticationMethod::Wpa2Personal => 3,
+        AuthenticationMethod::WpaWpa2Personal => 4,
+        AuthenticationMethod::Wpa3Personal | AuthenticationMethod::Wpa3ExtPsk | AuthenticationMethod::Wpa3ExtPskMixed => 6,
+        AuthenticationMethod::Wpa2Wpa3Personal => 7,
+        _ => 255,
+    }
+}
+
+fn disconnect_reason_code(reason: wifi::DisconnectReason) -> u8 {
+    match reason {
+        wifi::DisconnectReason::BeaconTimeout => 200,
+        wifi::DisconnectReason::NoAccessPointFound => 201,
+        wifi::DisconnectReason::AuthenticationFailed => 202,
+        wifi::DisconnectReason::AssociationFailed => 203,
+        wifi::DisconnectReason::HandshakeTimeout => 204,
+        wifi::DisconnectReason::ConnectionFailed => 205,
+        wifi::DisconnectReason::NoAccessPointFoundWithCompatibleSecurity => 210,
+        wifi::DisconnectReason::NoAccessPointFoundInAuthmodeThreshold => 211,
+        wifi::DisconnectReason::NoAccessPointFoundInRssiThreshold => 212,
+        _ => UNKNOWN_U8,
     }
 }
 
