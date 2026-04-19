@@ -206,15 +206,23 @@ Status labels:
 
 ## Bluetooth
 
-- Status: `Planned`
+- Status: `In Progress`
 - Hardware: `ESP32-S3` built-in radio
 - Current capability:
   - Wi-Fi demos are already validated on the same radio stack
+  - `BLE HID` keyboard peripheral demo now compiles and uses the validated Cardputer keyboard path
+  - standard 8-byte keyboard input report notifications
+  - advertising / connected state UI
+- Related files:
+  - [src/bin/ble_keyboard_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/ble_keyboard_demo.rs:1)
 - Known issues:
-  - no BLE bring-up, pairing, or HID example exists yet
+  - current HID demo has no bonding or persisted pairing flow yet
+  - host compatibility still needs on-device verification
   - radio coexistence strategy with Wi-Fi has not been exercised
 - Next step:
-  - start with a minimal BLE peripheral demo, then evaluate HID keyboard or BLE UART as the first user-facing workflow
+  - validate BLE keyboard behavior on hardware
+  - add bonding and reconnect flow
+  - then expand to BLE UART or media-key workflows
 
 ## Library Structure Notes
 

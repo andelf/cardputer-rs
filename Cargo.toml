@@ -6,7 +6,8 @@ rust-version = "1.88"
 
 [dependencies]
 embassy-executor = { version = "0.9.1", features = ["log"] }
-embassy-sync = "0.8.0"
+embassy-futures = "0.1.2"
+embassy-sync = "0.7.2"
 embassy-time = { version = "0.5.0", features = ["log"] }
 embedded-graphics = "0.8.2"
 embedded-hal = "1.0.0"
@@ -16,8 +17,9 @@ esp-bootloader-esp-idf = { version = "0.4.0", features = ["esp32s3", "log-04"] }
 esp-alloc = { version = "0.9.0", features = ["esp32s3"] }
 esp-hal = { version = "~1.0", features = ["esp32s3", "unstable", "log-04"] }
 esp-println = { version = "0.16.1", features = ["esp32s3", "log-04"] }
-esp-radio = { version = "0.17.0", features = ["esp32s3", "wifi", "smoltcp", "unstable", "log-04"] }
+esp-radio = { version = "0.17.0", features = ["esp32s3", "wifi", "ble", "smoltcp", "unstable", "log-04"] }
 esp-rtos = { version = "0.2.0", features = ["embassy", "esp-radio", "esp-alloc", "esp32s3", "log-04"] }
+esp-sync = "0.1.1"
 log = "0.4.27"
 smoltcp = { version = "0.12.0", default-features = false, features = [
     "medium-ethernet",
@@ -41,6 +43,7 @@ heapless = "0.8.0"
 embedded-sdmmc = "0.9.0"
 micromath = "2.1.0"
 embassy-net = { version = "0.9", features = ["dhcpv4", "medium-ethernet", "proto-ipv4", "tcp", "log"] }
+trouble-host = { version = "0.4.0", default-features = false, features = ["peripheral", "gatt", "derive", "default-packet-pool", "default-packet-pool-mtu-255", "log"] }
 
 [profile.dev]
 opt-level = "s"

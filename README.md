@@ -41,6 +41,10 @@
   - `GPIO10 / ADC1` 电池电压读取
   - 与官方一致的百分比换算
   - framebuffer 版无闪动 UI
+- 蓝牙：
+  - `BLE HID` 键盘广播和连接
+  - 板载键盘到标准 8-byte HID report 转发
+  - 基础连接状态 UI
 - 录音：
   - 波形监视
   - 录到 RAM 再保存 WAV
@@ -100,6 +104,10 @@
 - `imu_demo`
 - `imu_demo_kalman`
 - `battery_demo`
+
+蓝牙：
+
+- `ble_keyboard_demo`
 
 录音与播放：
 
@@ -200,6 +208,6 @@ espflash monitor --chip esp32s3 --port /dev/cu.usbmodem101 --monitor-baud 115200
 
 ## Notes
 
-- 当前仓库的板载核心外设已经覆盖：显示、键盘、SD、音频、IMU、电池 ADC。
-- 仍然缺少的板载方向主要是 `IR TX`，以及尚未开始的 `Bluetooth` 示例。
+- 当前仓库的板载核心外设已经覆盖：显示、键盘、SD、音频、IMU、电池 ADC、BLE 键盘首个例子。
+- 仍然缺少的板载方向主要是 `IR TX`，以及更完整的 `Bluetooth` 配对、bonding、UART 等后续例子。
 - 当前最值得继续沉淀的是共享 bring-up / session API，把 `src/bin/*` 进一步收成 thin frontend。
