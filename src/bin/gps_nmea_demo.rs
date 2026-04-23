@@ -11,6 +11,7 @@ mod gps;
 use core::fmt::Write;
 
 use cardputer_rs::{
+    battery::{battery_level_percent_from_mv, battery_voltage_mv_from_adc_mv},
     board::pins,
     display::build_cardputer_display,
     init_logging,
@@ -31,6 +32,7 @@ use embedded_graphics::{
 use esp_backtrace as _;
 use esp_hal::{
     Blocking,
+    analog::adc::{Adc, AdcCalCurve, AdcConfig, Attenuation},
     clock::CpuClock,
     delay::Delay,
     dma::DmaRxBuf,
@@ -55,6 +57,7 @@ const SCREEN_H: i32 = 135;
 const RAW_LINE_CAPACITY: usize = 48;
 const GPS_BAUD: u32 = 115_200;
 const REDRAW_INTERVAL_MS: u64 = 1_000;
+const BATTERY_READ_INTERVAL_MS: u64 = 1_000;
 const SCREEN_W_USIZE: usize = 240;
 const SCREEN_H_USIZE: usize = 135;
 const DISPLAY_CHUNK_ROWS: usize = 34;
@@ -68,6 +71,7 @@ esp_bootloader_esp_idf::esp_app_desc!();
 enum ViewMode {
     Overview,
     Raw,
+    Info,
 }
 
 struct DemoState {
@@ -76,11 +80,15 @@ struct DemoState {
     utc_time: String<16>,
     satellites: String<8>,
     altitude: String<20>,
+    speed: String<16>,
+    course: String<16>,
+    date: String<16>,
     latitude: String<24>,
     longitude: String<24>,
     raw_line: String<RAW_LINE_CAPACITY>,
     overflow_count: u32,
     sentence_count: u32,
+    battery_percent: u8,
     hint: String<32>,
     hold_raw: bool,
     view: ViewMode,
@@ -141,11 +149,15 @@ impl DemoState {
             utc_time: String::new(),
             satellites: String::new(),
             altitude: String::new(),
+            speed: String::new(),
+            course: String::new(),
+            date: String::new(),
             latitude: String::new(),
             longitude: String::new(),
             raw_line: String::new(),
             overflow_count: 0,
             sentence_count: 0,
+            battery_percent: 0,
             hint: String::new(),
             hold_raw: false,
             view: ViewMode::Overview,
@@ -154,10 +166,13 @@ impl DemoState {
         state.status.push_str("WAIT GPS").ok();
         state.satellites.push_str("--").ok();
         state.altitude.push_str("--").ok();
+        state.speed.push_str("--").ok();
+        state.course.push_str("--").ok();
+        state.date.push_str("--/--/--").ok();
         state.latitude.push_str("--").ok();
         state.longitude.push_str("--").ok();
         state.utc_time.push_str("--:--:--").ok();
-        state.hint.push_str("Fn+Arrows view").ok();
+        state.hint.push_str("Arrows view").ok();
         state
     }
 }
@@ -215,6 +230,11 @@ async fn main(spawner: Spawner) -> ! {
         .expect("failed to apply UHCI tx config");
     let gps = spawn_uhci_service(&spawner, uhci, dma_rx);
 
+    let mut adc_config = AdcConfig::new();
+    let mut battery_pin =
+        adc_config.enable_pin_with_cal::<_, AdcCalCurve<_>>(peripherals.GPIO10, Attenuation::_11dB);
+    let mut adc1 = Adc::new(peripherals.ADC1, adc_config);
+
     let i2c = I2c::new(
         peripherals.I2C0,
         I2cConfig::default().with_frequency(Rate::from_khz(100)),
@@ -240,12 +260,15 @@ async fn main(spawner: Spawner) -> ! {
     );
 
     let mut state = DemoState::new();
+    let adc_mv = adc1.read_blocking(&mut battery_pin);
+    state.battery_percent = battery_level_percent_from_mv(battery_voltage_mv_from_adc_mv(adc_mv));
     draw_screen(&mut display, &state)
         .await
         .expect("failed to draw initial GPS screen");
 
     let mut ui_dirty = false;
     let mut last_draw = Instant::now();
+    let mut last_battery_read = Instant::now();
     let mut last_seen_sequence = 0u32;
 
     loop {
@@ -258,6 +281,9 @@ async fn main(spawner: Spawner) -> ! {
             state.utc_time = snapshot.utc_time.clone();
             state.satellites = snapshot.satellites.clone();
             state.altitude = snapshot.altitude.clone();
+            state.speed = snapshot.speed.clone();
+            state.course = snapshot.course.clone();
+            state.date = snapshot.date.clone();
             state.latitude = snapshot.latitude.clone();
             state.longitude = snapshot.longitude.clone();
             if !state.hold_raw {
@@ -283,6 +309,15 @@ async fn main(spawner: Spawner) -> ! {
 
         while let Some(event) = keyboard.poll_event().expect("keyboard poll failed") {
             changed |= handle_key_event(&mut state, event);
+        }
+
+        if Instant::now().saturating_duration_since(last_battery_read)
+            >= Duration::from_millis(BATTERY_READ_INTERVAL_MS)
+        {
+            let adc_mv = adc1.read_blocking(&mut battery_pin);
+            state.battery_percent = battery_level_percent_from_mv(battery_voltage_mv_from_adc_mv(adc_mv));
+            last_battery_read = Instant::now();
+            changed = true;
         }
 
         if changed {
@@ -312,12 +347,22 @@ fn handle_key_event(state: &mut DemoState, event: cardputer_rs::keyboard::KeyEve
 
     match event.key {
         Key::Special(SpecialKey::Up) | Key::Special(SpecialKey::Left) => {
-            state.view = ViewMode::Overview;
+            state.view = previous_view(state.view);
             restore_view_hint(state);
             true
         }
         Key::Special(SpecialKey::Down) | Key::Special(SpecialKey::Right) => {
-            state.view = ViewMode::Raw;
+            state.view = next_view(state.view);
+            restore_view_hint(state);
+            true
+        }
+        Key::Char(';') | Key::Char(',') | Key::Char(':') | Key::Char('<') => {
+            state.view = previous_view(state.view);
+            restore_view_hint(state);
+            true
+        }
+        Key::Char('.') | Key::Char('/') | Key::Char('>') | Key::Char('?') => {
+            state.view = next_view(state.view);
             restore_view_hint(state);
             true
         }
@@ -341,6 +386,22 @@ fn handle_key_event(state: &mut DemoState, event: cardputer_rs::keyboard::KeyEve
     }
 }
 
+fn previous_view(view: ViewMode) -> ViewMode {
+    match view {
+        ViewMode::Overview => ViewMode::Raw,
+        ViewMode::Info => ViewMode::Overview,
+        ViewMode::Raw => ViewMode::Info,
+    }
+}
+
+fn next_view(view: ViewMode) -> ViewMode {
+    match view {
+        ViewMode::Overview => ViewMode::Info,
+        ViewMode::Info => ViewMode::Raw,
+        ViewMode::Raw => ViewMode::Overview,
+    }
+}
+
 async fn draw_screen<D>(display: &mut D, state: &DemoState) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = Rgb565>,
@@ -355,6 +416,10 @@ where
     let value_style = MonoTextStyleBuilder::new()
         .font(&FONT_8X13)
         .text_color(Rgb565::new(31, 62, 31))
+        .build();
+    let compact_value_style = MonoTextStyleBuilder::new()
+        .font(&FONT_6X10)
+        .text_color(Rgb565::new(28, 58, 30))
         .build();
     let footer_style = MonoTextStyleBuilder::new()
         .font(&FONT_6X10)
@@ -379,23 +444,39 @@ where
     Text::new("GPS VIEW", Point::new(12, 18), title_style)
         .draw(&mut canvas)
         .ok();
-    let mut rx = String::<20>::new();
-    let _ = write!(rx, "RX {}", state.sentence_count);
-    Text::new(rx.as_str(), Point::new(108, 18), footer_style)
-        .draw(&mut canvas)
-        .ok();
-    let mut sats = String::<16>::new();
-    let _ = write!(sats, "SAT {}", state.satellites);
-    Text::new(sats.as_str(), Point::new(184, 18), footer_style)
+    let local_time = utc_plus_8::<9>(state.utc_time.as_str());
+    Text::new(local_time.as_str(), Point::new(128, 17), value_style)
         .draw(&mut canvas)
         .ok();
 
     match state.view {
         ViewMode::Overview => {
-            let _ = draw_overview(&mut canvas, state, label_style, value_style, footer_style);
+            let _ = draw_overview(
+                &mut canvas,
+                state,
+                label_style,
+                value_style,
+                footer_style,
+            );
         }
         ViewMode::Raw => {
-            let _ = draw_raw_view(&mut canvas, state, label_style, value_style, footer_style);
+            let _ = draw_raw_view(
+                &mut canvas,
+                state,
+                label_style,
+                value_style,
+                compact_value_style,
+                footer_style,
+            );
+        }
+        ViewMode::Info => {
+            let _ = draw_info_view(
+                &mut canvas,
+                state,
+                label_style,
+                value_style,
+                footer_style,
+            );
         }
     }
 
@@ -408,6 +489,7 @@ where
         .into_styled(PrimitiveStyleBuilder::new().fill_color(marker_color).build())
         .draw(&mut canvas)
         .ok();
+    draw_battery_gauge(&mut canvas, state.battery_percent, 193, 8).ok();
 
     flush_display_chunked(display, canvas.pixels).await
 }
@@ -448,32 +530,88 @@ where
     let panel_fill = Rgb565::new(2, 10, 13);
     let panel_stroke = Rgb565::new(8, 25, 20);
 
-    draw_card(display, 8, 30, 108, 34, panel_fill, panel_stroke)?;
-    draw_card(display, 124, 30, 108, 34, panel_fill, panel_stroke)?;
-    draw_card(display, 8, 70, 108, 34, panel_fill, panel_stroke)?;
-    draw_card(display, 124, 70, 108, 34, panel_fill, panel_stroke)?;
-    draw_card(display, 8, 110, 224, 17, panel_fill, panel_stroke)?;
+    draw_card(display, 8, 26, 86, 38, panel_fill, panel_stroke)?;
+    draw_card(display, 98, 26, 134, 38, panel_fill, panel_stroke)?;
+    draw_card(display, 8, 68, 86, 38, panel_fill, panel_stroke)?;
+    draw_card(display, 98, 68, 134, 38, panel_fill, panel_stroke)?;
 
     draw_label_value(
         display,
         "STATUS",
-        fit_text::<12>(state.status.as_str()).as_str(),
+        fit_text::<9>(state.status.as_str()).as_str(),
         16,
-        44,
+        40,
         label_style,
         value_style,
     )?;
-    draw_label_value(display, "SATS", state.satellites.as_str(), 132, 44, label_style, value_style)?;
-    draw_label_value(display, "LAT", state.latitude.as_str(), 16, 84, label_style, value_style)?;
-    draw_label_value(display, "LON", state.longitude.as_str(), 132, 84, label_style, value_style)?;
+    draw_label_value(
+        display,
+        "SATS",
+        fit_text::<6>(state.satellites.as_str()).as_str(),
+        16,
+        82,
+        label_style,
+        value_style,
+    )?;
+    draw_label_value(display, "LAT", fit_text::<15>(state.latitude.as_str()).as_str(), 106, 40, label_style, value_style)?;
+    draw_label_value(display, "LON", fit_text::<15>(state.longitude.as_str()).as_str(), 106, 82, label_style, value_style)?;
 
     let mut footer = String::<48>::new();
-    let _ = write!(footer, "{}  {}  {}", state.utc_time, state.altitude, state.hint);
-    Text::new(footer.as_str(), Point::new(16, 122), footer_style).draw(display)?;
+    let _ = write!(footer, "RX {}  {}", state.sentence_count, state.hint);
+    let footer_fit = fit_text::<38>(footer.as_str());
+    Text::new(footer_fit.as_str(), Point::new(10, 124), footer_style).draw(display)?;
     Ok(())
 }
 
 fn draw_raw_view<D>(
+    display: &mut D,
+    state: &DemoState,
+    label_style: MonoTextStyle<'_, Rgb565>,
+    value_style: MonoTextStyle<'_, Rgb565>,
+    compact_value_style: MonoTextStyle<'_, Rgb565>,
+    footer_style: MonoTextStyle<'_, Rgb565>,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let panel_fill = Rgb565::new(2, 10, 13);
+    let panel_stroke = Rgb565::new(8, 25, 20);
+
+    draw_card(display, 8, 28, 224, 62, panel_fill, panel_stroke)?;
+    draw_card(display, 8, 96, 108, 30, panel_fill, panel_stroke)?;
+    draw_card(display, 124, 96, 108, 30, panel_fill, panel_stroke)?;
+
+    Text::new("RAW", Point::new(16, 42), label_style).draw(display)?;
+    let (raw_a, raw_tail) = split_ascii_line(state.raw_line.as_str(), 35);
+    let (raw_b, raw_c) = split_ascii_line(raw_tail, 35);
+    Text::new(raw_a, Point::new(16, 56), compact_value_style).draw(display)?;
+    Text::new(raw_b, Point::new(16, 68), compact_value_style).draw(display)?;
+    Text::new(raw_c, Point::new(16, 80), compact_value_style).draw(display)?;
+
+    draw_label_value(
+        display,
+        "UTC",
+        fit_text::<10>(state.utc_time.as_str()).as_str(),
+        16,
+        104,
+        label_style,
+        value_style,
+    )?;
+    draw_label_value_wrapped(
+        display,
+        "MODE",
+        state.hint.as_str(),
+        132,
+        106,
+        14,
+        label_style,
+        compact_value_style,
+        footer_style,
+    )?;
+    Ok(())
+}
+
+fn draw_info_view<D>(
     display: &mut D,
     state: &DemoState,
     label_style: MonoTextStyle<'_, Rgb565>,
@@ -486,17 +624,20 @@ where
     let panel_fill = Rgb565::new(2, 10, 13);
     let panel_stroke = Rgb565::new(8, 25, 20);
 
-    draw_card(display, 8, 30, 224, 58, panel_fill, panel_stroke)?;
-    draw_card(display, 8, 94, 108, 33, panel_fill, panel_stroke)?;
-    draw_card(display, 124, 94, 108, 33, panel_fill, panel_stroke)?;
+    draw_card(display, 8, 26, 108, 38, panel_fill, panel_stroke)?;
+    draw_card(display, 124, 26, 108, 38, panel_fill, panel_stroke)?;
+    draw_card(display, 8, 68, 108, 38, panel_fill, panel_stroke)?;
+    draw_card(display, 124, 68, 108, 38, panel_fill, panel_stroke)?;
 
-    Text::new("RAW", Point::new(16, 42), label_style).draw(display)?;
-    let (raw_a, raw_b) = split_ascii_line(state.raw_line.as_str(), 26);
-    Text::new(raw_a, Point::new(16, 60), value_style).draw(display)?;
-    Text::new(raw_b, Point::new(16, 76), footer_style).draw(display)?;
+    draw_label_value(display, "ALT", fit_text::<12>(state.altitude.as_str()).as_str(), 16, 40, label_style, value_style)?;
+    draw_label_value(display, "SPD", fit_text::<12>(state.speed.as_str()).as_str(), 132, 40, label_style, value_style)?;
+    draw_label_value(display, "CRS", fit_text::<12>(state.course.as_str()).as_str(), 16, 82, label_style, value_style)?;
+    draw_label_value(display, "DATE", fit_text::<12>(state.date.as_str()).as_str(), 132, 82, label_style, value_style)?;
 
-    draw_label_value(display, "UTC", state.utc_time.as_str(), 16, 108, label_style, value_style)?;
-    draw_label_value(display, "MODE", state.hint.as_str(), 132, 108, label_style, footer_style)?;
+    let mut footer = String::<48>::new();
+    let _ = write!(footer, "RX {}  {}", state.sentence_count, state.hint);
+    let footer_fit = fit_text::<38>(footer.as_str());
+    Text::new(footer_fit.as_str(), Point::new(10, 124), footer_style).draw(display)?;
     Ok(())
 }
 
@@ -540,6 +681,75 @@ where
     Ok(())
 }
 
+fn draw_label_value_wrapped<D>(
+    display: &mut D,
+    label: &str,
+    value: &str,
+    x: i32,
+    y: i32,
+    split_at: usize,
+    label_style: MonoTextStyle<'_, Rgb565>,
+    value_style: MonoTextStyle<'_, Rgb565>,
+    value_style_2: MonoTextStyle<'_, Rgb565>,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let fitted = fit_text::<31>(value);
+    let (line_a, line_b) = split_ascii_line(fitted.as_str(), split_at);
+    Text::new(label, Point::new(x, y), label_style).draw(display)?;
+    Text::new(line_a, Point::new(x, y + 14), value_style).draw(display)?;
+    if !line_b.is_empty() {
+        Text::new(line_b, Point::new(x, y + 26), value_style_2).draw(display)?;
+    }
+    Ok(())
+}
+
+fn draw_battery_gauge<D>(
+    display: &mut D,
+    percent: u8,
+    x: i32,
+    y: i32,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let low = percent < 10;
+    let stroke = if low {
+        Rgb565::new(31, 12, 0)
+    } else {
+        Rgb565::new(10, 30, 24)
+    };
+    let active = if low {
+        Rgb565::new(31, 16, 0)
+    } else {
+        Rgb565::new(16, 54, 24)
+    };
+    let dim = Rgb565::new(3, 14, 12);
+    let blocks = match percent {
+        75..=100 => 4,
+        50..=74 => 3,
+        25..=49 => 2,
+        10..=24 => 1,
+        _ => 0,
+    };
+
+    Rectangle::new(Point::new(x, y), Size::new(22, 10))
+        .into_styled(PrimitiveStyle::with_stroke(stroke, 1))
+        .draw(display)?;
+    Rectangle::new(Point::new(x + 22, y + 3), Size::new(2, 4))
+        .into_styled(PrimitiveStyle::with_fill(stroke))
+        .draw(display)?;
+
+    for idx in 0..4 {
+        let fill = if idx < blocks { active } else { dim };
+        Rectangle::new(Point::new(x + 2 + (idx as i32 * 5), y + 2), Size::new(4, 6))
+            .into_styled(PrimitiveStyle::with_fill(fill))
+            .draw(display)?;
+    }
+    Ok(())
+}
+
 fn split_ascii_line(value: &str, split_at: usize) -> (&str, &str) {
     if value.len() <= split_at {
         return (value, "");
@@ -559,11 +769,48 @@ fn fit_text<const N: usize>(value: &str) -> String<N> {
     out
 }
 
+fn utc_plus_8<const N: usize>(utc: &str) -> String<N> {
+    let mut out = String::<N>::new();
+    let Some(hour) = parse_two_digits(utc.get(0..2).unwrap_or_default()) else {
+        push_fit(&mut out, utc);
+        return out;
+    };
+    let local_hour = (hour + 8) % 24;
+    let _ = write!(out, "{:02}", local_hour);
+    if utc.len() > 2 {
+        push_fit(&mut out, &utc[2..]);
+    }
+    out
+}
+
+fn parse_two_digits(value: &str) -> Option<u8> {
+    if value.len() != 2 {
+        return None;
+    }
+    let bytes = value.as_bytes();
+    if !bytes[0].is_ascii_digit() || !bytes[1].is_ascii_digit() {
+        return None;
+    }
+    Some((bytes[0] - b'0') * 10 + (bytes[1] - b'0'))
+}
+
+fn push_fit<const N: usize>(target: &mut String<N>, value: &str) {
+    for ch in value.chars() {
+        if target.len() == target.capacity() {
+            break;
+        }
+        target.push(ch).ok();
+    }
+}
+
 fn restore_view_hint(state: &mut DemoState) {
     state.hint.clear();
     match (state.view, state.hold_raw) {
         (ViewMode::Overview, _) => {
             state.hint.push_str("Overview").ok();
+        }
+        (ViewMode::Info, _) => {
+            state.hint.push_str("Info").ok();
         }
         (ViewMode::Raw, true) => {
             state.hint.push_str("Raw locked").ok();

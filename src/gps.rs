@@ -23,6 +23,9 @@ pub struct GpsSnapshot {
     pub utc_time: String<16>,
     pub satellites: String<8>,
     pub altitude: String<20>,
+    pub speed: String<16>,
+    pub course: String<16>,
+    pub date: String<16>,
     pub latitude: String<24>,
     pub longitude: String<24>,
     pub raw_line: String<RAW_LINE_CAPACITY>,
@@ -43,6 +46,9 @@ impl GpsSnapshot {
             utc_time: String::new(),
             satellites: String::new(),
             altitude: String::new(),
+            speed: String::new(),
+            course: String::new(),
+            date: String::new(),
             latitude: String::new(),
             longitude: String::new(),
             raw_line: String::new(),
@@ -186,11 +192,29 @@ fn apply_nmea_line(state: &mut GpsSnapshot, line: &str) {
             let lat_dir = strip_checksum(fields.next().unwrap_or_default());
             let lon_value = strip_checksum(fields.next().unwrap_or_default());
             let lon_dir = strip_checksum(fields.next().unwrap_or_default());
+            let speed_knots = strip_checksum(fields.next().unwrap_or_default());
+            let course = strip_checksum(fields.next().unwrap_or_default());
+            let date = strip_checksum(fields.next().unwrap_or_default());
 
             update_time(&mut state.utc_time, utc);
             update_coordinate(&mut state.latitude, "LAT", lat_value, lat_dir);
             update_coordinate(&mut state.longitude, "LON", lon_value, lon_dir);
             update_nav_status(&mut state.status, valid);
+            update_speed_knots(&mut state.speed, speed_knots);
+            update_course(&mut state.course, course);
+            update_date(&mut state.date, date);
+        }
+        "VTG" => {
+            let course = strip_checksum(fields.next().unwrap_or_default());
+            let _course_true = strip_checksum(fields.next().unwrap_or_default());
+            let _course_mag = strip_checksum(fields.next().unwrap_or_default());
+            let _course_mag_unit = strip_checksum(fields.next().unwrap_or_default());
+            let _speed_knots = strip_checksum(fields.next().unwrap_or_default());
+            let _speed_knots_unit = strip_checksum(fields.next().unwrap_or_default());
+            let speed_kmh = strip_checksum(fields.next().unwrap_or_default());
+
+            update_course(&mut state.course, course);
+            update_speed_kmh(&mut state.speed, speed_kmh);
         }
         _ => {}
     }
@@ -234,6 +258,46 @@ fn update_altitude(target: &mut String<20>, altitude: &str) {
     }
 
     let _ = write!(target, "{} m", altitude);
+}
+
+fn update_speed_knots(target: &mut String<16>, speed: &str) {
+    target.clear();
+    if speed.is_empty() {
+        target.push_str("--").ok();
+        return;
+    }
+
+    let _ = write!(target, "{} kn", speed);
+}
+
+fn update_speed_kmh(target: &mut String<16>, speed: &str) {
+    target.clear();
+    if speed.is_empty() {
+        target.push_str("--").ok();
+        return;
+    }
+
+    let _ = write!(target, "{} kmh", speed);
+}
+
+fn update_course(target: &mut String<16>, course: &str) {
+    target.clear();
+    if course.is_empty() {
+        target.push_str("--").ok();
+        return;
+    }
+
+    let _ = write!(target, "{} deg", course);
+}
+
+fn update_date(target: &mut String<16>, date: &str) {
+    target.clear();
+    if date.len() < 6 {
+        target.push_str("--/--/--").ok();
+        return;
+    }
+
+    let _ = write!(target, "{}/{}/{}", &date[0..2], &date[2..4], &date[4..6]);
 }
 
 fn update_time(target: &mut String<16>, utc: &str) {
