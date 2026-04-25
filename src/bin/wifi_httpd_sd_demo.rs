@@ -17,7 +17,7 @@ use cardputer_rs::{
     board::{Board, pins},
     display::build_cardputer_display,
     init_logging,
-    sdcard::{SdSpiDevice, SdVolumeManager, new_volume_manager},
+    sdcard::{SdSpiDevice, SdVolumeManager, new_volume_manager, prepare_sdcard},
 };
 use embassy_executor::Spawner;
 use embassy_net::{Runner, Stack, StackResources, tcp::TcpSocket};
@@ -120,6 +120,7 @@ async fn main(spawner: Spawner) -> ! {
     let Board {
         mut delay,
         display,
+        lora_nss: _lora_nss,
         sd,
         ..
     } = Board::init();
@@ -171,7 +172,7 @@ async fn main(spawner: Spawner) -> ! {
     let sd_device =
         SdSpiDevice::new(sd_spi, sd_cs, Delay::new()).expect("failed to build SD SPI device");
     let sdcard = embedded_sdmmc::SdCard::new(sd_device, Delay::new());
-    let card_size = sdcard.num_bytes().expect("failed to talk to SD card");
+    let card_size = prepare_sdcard(&sdcard).expect("failed to talk to SD card");
     let volume_mgr = mk_static!(SdVolumeManager<'static>, new_volume_manager(sdcard));
     let raw_volume = volume_mgr
         .open_volume(VolumeIdx(0))

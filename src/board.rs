@@ -1,3 +1,4 @@
+use crate::sdcard::sd_spi_config;
 use esp_hal::{
     Blocking,
     clock::CpuClock,
@@ -37,6 +38,10 @@ pub mod pins {
     pub const SD_MOSI: u8 = 14;
     pub const SD_MISO: u8 = 39;
     pub const SD_CLK: u8 = 40;
+
+    pub const GPS_TX: u8 = 13;
+    pub const GPS_RX: u8 = 15;
+    pub const LORA_NSS: u8 = 5;
 }
 
 pub type BoardI2c = I2c<'static, Blocking>;
@@ -69,6 +74,7 @@ pub struct AudioParts {
 pub struct Board {
     pub delay: Delay,
     pub display: DisplayParts,
+    pub lora_nss: Output<'static>,
     pub adc1: peripherals::ADC1<'static>,
     pub battery_adc: peripherals::GPIO10<'static>,
     pub bt: peripherals::BT<'static>,
@@ -113,13 +119,8 @@ impl Board {
         .with_scl(peripherals.GPIO9);
 
         let sd = SdParts {
-            spi: Spi::new(
-                peripherals.SPI2,
-                SpiConfig::default()
-                    .with_frequency(Rate::from_mhz(25))
-                    .with_mode(Mode::_0),
-            )
-            .expect("failed to create SPI2")
+            spi: Spi::new(peripherals.SPI2, sd_spi_config())
+                .expect("failed to create SPI2")
             .with_sck(peripherals.GPIO40)
             .with_mosi(peripherals.GPIO14)
             .with_miso(peripherals.GPIO39),
@@ -140,6 +141,7 @@ impl Board {
         Self {
             delay: Delay::new(),
             display,
+            lora_nss: Output::new(peripherals.GPIO5, Level::High, OutputConfig::default()),
             adc1: peripherals.ADC1,
             battery_adc: peripherals.GPIO10,
             bt: peripherals.BT,

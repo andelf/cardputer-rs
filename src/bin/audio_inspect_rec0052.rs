@@ -7,7 +7,7 @@ use cardputer_rs::{
     audio::parse_wav_header,
     board::Board,
     init_logging,
-    sdcard::{SdSpiDevice, new_volume_manager},
+    sdcard::{SdSpiDevice, new_volume_manager, prepare_sdcard},
 };
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
@@ -37,6 +37,7 @@ async fn main(spawner: Spawner) -> ! {
     let sd_device =
         SdSpiDevice::new(sd_spi, sd_cs, Delay::new()).expect("failed to build SD SPI device");
     let sdcard = embedded_sdmmc::SdCard::new(sd_device, Delay::new());
+    prepare_sdcard(&sdcard).expect("failed to initialize SD card");
     let volume_mgr = new_volume_manager(sdcard);
     let volume = volume_mgr
         .open_volume(VolumeIdx(0))

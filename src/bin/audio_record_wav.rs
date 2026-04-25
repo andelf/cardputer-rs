@@ -17,7 +17,7 @@ use cardputer_rs::{
         write_next_sequence,
     },
     recording_decode::decode_pcm16_stereo_average,
-    sdcard::{new_sdcard, new_volume_manager, open_volume0},
+    sdcard::{new_sdcard, new_volume_manager, open_volume0, prepare_sdcard},
 };
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
@@ -123,6 +123,7 @@ async fn main(spawner: Spawner) -> ! {
     drop(i2c);
 
     let sdcard = new_sdcard(sd_spi, sd_cs);
+    prepare_sdcard(&sdcard).expect("failed to initialize SD card");
     let volume_mgr = new_volume_manager(sdcard);
     let volume = open_volume0(&volume_mgr);
     let root_dir = volume

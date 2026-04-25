@@ -8,7 +8,7 @@
 use cardputer_rs::{
     board::pins,
     init_logging,
-    sdcard::{SdFatCard, new_volume_manager, sd_spi_config},
+    sdcard::{SdFatCard, new_volume_manager, prepare_sdcard, sd_spi_config},
 };
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
@@ -64,7 +64,7 @@ async fn main(spawner: Spawner) -> ! {
         pins::SD_CLK
     );
 
-    let card_size = match sdcard.num_bytes() {
+    let card_size = match prepare_sdcard(&sdcard) {
         Ok(bytes) => bytes,
         Err(err) => {
             error!("failed to talk to SD card: {:?}", err);

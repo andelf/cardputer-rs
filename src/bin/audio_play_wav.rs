@@ -14,7 +14,7 @@ use cardputer_rs::{
     init_logging,
     keyboard::{Key, SpecialKey, Tca8418Keyboard},
     recording::format_bytes_short,
-    sdcard::{SdFile, SdVolumeManager, new_sdcard, new_volume_manager, open_raw_root_dir0},
+    sdcard::{SdFile, SdVolumeManager, new_sdcard, new_volume_manager, open_raw_root_dir0, prepare_sdcard},
 };
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
@@ -141,6 +141,7 @@ async fn main(spawner: Spawner) -> ! {
         Tca8418Keyboard::new_and_init(i2c).expect("failed to init TCA8418 keyboard");
 
     let sdcard = new_sdcard(sd_spi, sd_cs);
+    prepare_sdcard(&sdcard).expect("failed to initialize SD card");
     let volume_mgr = new_volume_manager(sdcard);
     let root_dir = unsafe { open_raw_root_dir0(&volume_mgr) };
 

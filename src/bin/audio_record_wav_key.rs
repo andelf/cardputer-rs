@@ -18,7 +18,7 @@ use cardputer_rs::{
         save_pcm_mono_wav, write_current_sequence,
     },
     recording_decode::decode_pcm16_stereo_average,
-    sdcard::{new_sdcard, new_volume_manager},
+    sdcard::{new_sdcard, new_volume_manager, prepare_sdcard},
 };
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
@@ -160,6 +160,7 @@ async fn main(spawner: Spawner) -> ! {
         Tca8418Keyboard::new_and_init(i2c).expect("failed to init TCA8418 keyboard");
 
     let sdcard = new_sdcard(sd_spi, sd_cs);
+    prepare_sdcard(&sdcard).expect("failed to initialize SD card");
     let volume_mgr = new_volume_manager(sdcard);
     let mut next_sequence = read_current_sequence(&volume_mgr);
 

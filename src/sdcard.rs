@@ -7,10 +7,11 @@ use esp_hal::{
     gpio::Output,
     spi::{
         Mode,
-        master::{Config as SpiConfig, Spi},
+        master::{Config as SpiConfig, ConfigError as SpiConfigError, Spi},
     },
     time::Rate,
 };
+use log::warn;
 
 pub const DEFAULT_TIMESTAMP: Timestamp = Timestamp {
     year_since_1970: 56,
@@ -25,6 +26,8 @@ pub const MAX_OPEN_DIRS: usize = 4;
 pub const MAX_OPEN_FILES: usize = 4;
 pub const MAX_OPEN_VOLUMES: usize = 1;
 pub const VOLUME_ID_OFFSET: u32 = 0xAA00_0000;
+pub const SD_SPI_INIT_KHZ: u32 = 400;
+pub const SD_SPI_DATA_MHZ: u32 = 20;
 
 pub type SdSpiDevice<'a> = ExclusiveDevice<Spi<'a, Blocking>, Output<'a>, Delay>;
 pub type SdFatCard<'a> = SdCard<SdSpiDevice<'a>, Delay>;
@@ -67,7 +70,13 @@ impl TimeSource for FixedTimeSource {
 
 pub fn sd_spi_config() -> SpiConfig {
     SpiConfig::default()
-        .with_frequency(Rate::from_mhz(25))
+        .with_frequency(Rate::from_khz(SD_SPI_INIT_KHZ))
+        .with_mode(Mode::_0)
+}
+
+pub fn sd_data_spi_config() -> SpiConfig {
+    SpiConfig::default()
+        .with_frequency(Rate::from_mhz(SD_SPI_DATA_MHZ))
         .with_mode(Mode::_0)
 }
 
@@ -75,6 +84,18 @@ pub fn new_sdcard<'a>(spi: Spi<'a, Blocking>, cs: Output<'a>) -> SdFatCard<'a> {
     let sd_device =
         SdSpiDevice::new(spi, cs, Delay::new()).expect("failed to build exclusive SPI device for SD");
     SdCard::new(sd_device, Delay::new())
+}
+
+pub fn switch_sdcard_to_data_rate(sdcard: &SdFatCard<'_>) -> Result<(), SpiConfigError> {
+    sdcard.spi(|spi_device| spi_device.bus_mut().apply_config(&sd_data_spi_config()))
+}
+
+pub fn prepare_sdcard(sdcard: &SdFatCard<'_>) -> Result<u64, embedded_sdmmc::sdcard::Error> {
+    let bytes = sdcard.num_bytes()?;
+    if let Err(err) = switch_sdcard_to_data_rate(sdcard) {
+        warn!("sd data-rate switch failed, staying at init frequency: {:?}", err);
+    }
+    Ok(bytes)
 }
 
 pub fn new_volume_manager<'a>(sdcard: SdFatCard<'a>) -> SdVolumeManager<'a> {
