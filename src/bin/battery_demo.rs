@@ -16,7 +16,7 @@ use cardputer_rs::{
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use embedded_graphics::{
-    mono_font::{MonoTextStyle, ascii::FONT_10X20, ascii::FONT_6X10},
+    mono_font::{MonoTextStyle, ascii::FONT_6X10, ascii::FONT_10X20},
     pixelcolor::Rgb565,
     prelude::*,
     primitives::{PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
@@ -34,7 +34,8 @@ const DYNAMIC_RECT: Rectangle = Rectangle::new(Point::new(18, 42), Size::new(192
 const DYNAMIC_FB_W: usize = 192;
 const DYNAMIC_FB_H: usize = 70;
 
-static mut DYNAMIC_FB: [Rgb565; DYNAMIC_FB_W * DYNAMIC_FB_H] = [PANEL_BG; DYNAMIC_FB_W * DYNAMIC_FB_H];
+static mut DYNAMIC_FB: [Rgb565; DYNAMIC_FB_W * DYNAMIC_FB_H] =
+    [PANEL_BG; DYNAMIC_FB_W * DYNAMIC_FB_H];
 
 #[derive(Clone, Copy)]
 struct BatteryReading {

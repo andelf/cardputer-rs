@@ -85,6 +85,59 @@
 - microSD CS: `GPIO12`
 - IR TX: `GPIO44`
 
+## Official LoRa + GPS Cap
+
+`Cardputer-Adv` 官方支持 `Cap LoRa-1262 / Cap LoRa868` 扩展模块，SKU `U201`。
+
+官方确认的扩展芯片：
+
+- LoRa: `SX1262`
+- GPS / GNSS: `ATGM336H-6N @ AT6668`
+
+官方确认的主通信接口：
+
+- LoRa: `SPI`
+- GPS: `UART`, 默认 `115200 8N1`
+- GPS data: `NMEA 0183 v4.1`
+
+按官方 `Cardputer-Adv` 映射，扩展接口占用如下：
+
+- LoRa reset: `GPIO3`
+- LoRa irq: `GPIO4`
+- LoRa nss / cs: `GPIO5`
+- LoRa busy: `GPIO6`
+- LoRa SPI SCK: `GPIO40`
+- LoRa SPI MOSI: `GPIO14`
+- LoRa SPI MISO: `GPIO39`
+- GPS UART TX from board: `GPIO13`
+- GPS UART RX to board: `GPIO15`
+
+与当前仓库的关系：
+
+- `GPS` 适合先做 bring-up，因为它是独立 `UART` 路径
+- `LoRa` 需要额外处理共享 `SPI` 总线
+- 当前仓库里 `SD` 已经占用 `SPI2 + GPIO40/14/39`，后续要把这一层收敛成共享 `SPI bus + 多从设备`
+- `SD` 使用 `CS = GPIO12`
+- `LoRa` 使用 `NSS = GPIO5`
+- 所以后续正确的软件模型是：一条共享 `SPI` 总线，同时挂 `SD` 和 `SX1262`
+- `SX1262 NSS` 是低有效；只使用 `SD` 时也要显式把 `GPIO5` 拉高，避免 LoRa 扩展板干扰 SD 初始化。详见 `docs/pitfalls/sd-lora-shared-spi-nss.md`
+
+当前仓库还没有暴露的扩展引脚：
+
+- `GPIO3`
+- `GPIO4`
+- `GPIO5`
+- `GPIO6`
+- `GPIO13`
+- `GPIO15`
+
+推荐接入顺序：
+
+1. 先在 `src/board.rs` 里暴露 `GPIO13/15/3/4/5/6`
+2. 先写 `gps_nmea_demo`，验证 `UART` 路径和 GNSS 数据输出
+3. 再重构 `SPI2` 为共享总线模型
+4. 最后接 `SX1262` 的 LoRa bring-up demo
+
 ## Examples
 
 显示与输入：
@@ -174,7 +227,7 @@ cargo run --bin audio_record_wav
 显式用 `espflash` 烧录：
 
 ```bash
-espflash flash --chip esp32s3 target/xtensa-esp32s3-none-elf/debug/audio_record_wav
+espflash flash --chip esp32s3 --before usb-reset --after watchdog-reset target/xtensa-esp32s3-none-elf/debug/audio_record_wav
 ```
 
 串口监视：
@@ -183,7 +236,18 @@ espflash flash --chip esp32s3 target/xtensa-esp32s3-none-elf/debug/audio_record_
 espflash monitor --chip esp32s3 --port /dev/cu.usbmodem101 --monitor-baud 115200 --log-format serial --non-interactive
 ```
 
+Cardputer 走的是 ESP32-S3 原生 USB `USB JTAG/serial debug unit`，更稳的流程是用 `usb-reset` 进入下载模式；仓库默认 `cargo run` runner 已经按这个路径配置。
+
+默认 `cargo run` 只负责编译 + 烧录。串口监视单独执行，这样可以避开板子重启后 USB 重新枚举带来的 monitor 失败。
+
 如果烧录时报串口占用，先结束已有监视会话，再重新执行 `espflash flash`。
+
+如果板子当前固件把 USB 口搞挂了，或者自动 reset 没能进下载模式，按 M5 官方流程手动进 bootloader：
+
+1. 关掉 Cardputer 侧边电源开关。
+2. 按住顶侧 `G0`。
+3. 接上 USB 或重新上电。
+4. 松开 `G0` 后重新执行烧录命令。
 
 ## Development method
 

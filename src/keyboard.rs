@@ -87,10 +87,7 @@ where
     }
 
     pub fn new_with_modifiers(i2c: I2C, modifiers: ModifierState) -> Self {
-        Self {
-            i2c,
-            modifiers,
-        }
+        Self { i2c, modifiers }
     }
 
     pub fn init(&mut self) -> Result<(), E> {

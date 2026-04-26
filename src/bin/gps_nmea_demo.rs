@@ -17,12 +17,11 @@ use cardputer_rs::{
     init_logging,
     keyboard::{Key, SpecialKey, Tca8418Keyboard},
 };
-use gps::spawn_uhci_service;
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Instant, Timer};
 use embedded_graphics::{
     mono_font::{
-        MonoTextStyle, MonoTextStyleBuilder, ascii::FONT_10X20, ascii::FONT_6X10, ascii::FONT_8X13,
+        MonoTextStyle, MonoTextStyleBuilder, ascii::FONT_6X10, ascii::FONT_8X13, ascii::FONT_10X20,
     },
     pixelcolor::Rgb565,
     prelude::*,
@@ -46,9 +45,10 @@ use esp_hal::{
     },
     time::Rate,
     timer::timg::TimerGroup,
-    uart::{self, Config as UartConfig, DataBits, Parity, RxConfig, RxError, StopBits, Uart},
     uart::uhci::Uhci,
+    uart::{self, Config as UartConfig, DataBits, Parity, RxConfig, RxError, StopBits, Uart},
 };
+use gps::spawn_uhci_service;
 use heapless::String;
 use log::{info, warn};
 
@@ -103,7 +103,11 @@ struct FrameBuffer<'a> {
 
 impl<'a> FrameBuffer<'a> {
     fn new(pixels: &'a mut [Rgb565], width: usize, height: usize) -> Self {
-        Self { pixels, width, height }
+        Self {
+            pixels,
+            width,
+            height,
+        }
     }
 }
 
@@ -315,7 +319,8 @@ async fn main(spawner: Spawner) -> ! {
             >= Duration::from_millis(BATTERY_READ_INTERVAL_MS)
         {
             let adc_mv = adc1.read_blocking(&mut battery_pin);
-            state.battery_percent = battery_level_percent_from_mv(battery_voltage_mv_from_adc_mv(adc_mv));
+            state.battery_percent =
+                battery_level_percent_from_mv(battery_voltage_mv_from_adc_mv(adc_mv));
             last_battery_read = Instant::now();
             changed = true;
         }
@@ -436,10 +441,13 @@ where
         .into_styled(PrimitiveStyle::with_fill(Rgb565::new(2, 17, 19)))
         .draw(&mut canvas)
         .ok();
-    Rectangle::new(Point::new(0, 24), Size::new(SCREEN_W as u32, (SCREEN_H - 24) as u32))
-        .into_styled(PrimitiveStyle::with_fill(bg))
-        .draw(&mut canvas)
-        .ok();
+    Rectangle::new(
+        Point::new(0, 24),
+        Size::new(SCREEN_W as u32, (SCREEN_H - 24) as u32),
+    )
+    .into_styled(PrimitiveStyle::with_fill(bg))
+    .draw(&mut canvas)
+    .ok();
 
     Text::new("GPS VIEW", Point::new(12, 18), title_style)
         .draw(&mut canvas)
@@ -451,13 +459,7 @@ where
 
     match state.view {
         ViewMode::Overview => {
-            let _ = draw_overview(
-                &mut canvas,
-                state,
-                label_style,
-                value_style,
-                footer_style,
-            );
+            let _ = draw_overview(&mut canvas, state, label_style, value_style, footer_style);
         }
         ViewMode::Raw => {
             let _ = draw_raw_view(
@@ -470,13 +472,7 @@ where
             );
         }
         ViewMode::Info => {
-            let _ = draw_info_view(
-                &mut canvas,
-                state,
-                label_style,
-                value_style,
-                footer_style,
-            );
+            let _ = draw_info_view(&mut canvas, state, label_style, value_style, footer_style);
         }
     }
 
@@ -486,7 +482,11 @@ where
         warn
     };
     Rectangle::new(Point::new(221, 8), Size::new(11, 11))
-        .into_styled(PrimitiveStyleBuilder::new().fill_color(marker_color).build())
+        .into_styled(
+            PrimitiveStyleBuilder::new()
+                .fill_color(marker_color)
+                .build(),
+        )
         .draw(&mut canvas)
         .ok();
     draw_battery_gauge(&mut canvas, state.battery_percent, 193, 8).ok();
@@ -553,8 +553,24 @@ where
         label_style,
         value_style,
     )?;
-    draw_label_value(display, "LAT", fit_text::<15>(state.latitude.as_str()).as_str(), 106, 40, label_style, value_style)?;
-    draw_label_value(display, "LON", fit_text::<15>(state.longitude.as_str()).as_str(), 106, 82, label_style, value_style)?;
+    draw_label_value(
+        display,
+        "LAT",
+        fit_text::<15>(state.latitude.as_str()).as_str(),
+        106,
+        40,
+        label_style,
+        value_style,
+    )?;
+    draw_label_value(
+        display,
+        "LON",
+        fit_text::<15>(state.longitude.as_str()).as_str(),
+        106,
+        82,
+        label_style,
+        value_style,
+    )?;
 
     let mut footer = String::<48>::new();
     let _ = write!(footer, "RX {}  {}", state.sentence_count, state.hint);
@@ -629,10 +645,42 @@ where
     draw_card(display, 8, 68, 108, 38, panel_fill, panel_stroke)?;
     draw_card(display, 124, 68, 108, 38, panel_fill, panel_stroke)?;
 
-    draw_label_value(display, "ALT", fit_text::<12>(state.altitude.as_str()).as_str(), 16, 40, label_style, value_style)?;
-    draw_label_value(display, "SPD", fit_text::<12>(state.speed.as_str()).as_str(), 132, 40, label_style, value_style)?;
-    draw_label_value(display, "CRS", fit_text::<12>(state.course.as_str()).as_str(), 16, 82, label_style, value_style)?;
-    draw_label_value(display, "DATE", fit_text::<12>(state.date.as_str()).as_str(), 132, 82, label_style, value_style)?;
+    draw_label_value(
+        display,
+        "ALT",
+        fit_text::<12>(state.altitude.as_str()).as_str(),
+        16,
+        40,
+        label_style,
+        value_style,
+    )?;
+    draw_label_value(
+        display,
+        "SPD",
+        fit_text::<12>(state.speed.as_str()).as_str(),
+        132,
+        40,
+        label_style,
+        value_style,
+    )?;
+    draw_label_value(
+        display,
+        "CRS",
+        fit_text::<12>(state.course.as_str()).as_str(),
+        16,
+        82,
+        label_style,
+        value_style,
+    )?;
+    draw_label_value(
+        display,
+        "DATE",
+        fit_text::<12>(state.date.as_str()).as_str(),
+        132,
+        82,
+        label_style,
+        value_style,
+    )?;
 
     let mut footer = String::<48>::new();
     let _ = write!(footer, "RX {}  {}", state.sentence_count, state.hint);
@@ -705,12 +753,7 @@ where
     Ok(())
 }
 
-fn draw_battery_gauge<D>(
-    display: &mut D,
-    percent: u8,
-    x: i32,
-    y: i32,
-) -> Result<(), D::Error>
+fn draw_battery_gauge<D>(display: &mut D, percent: u8, x: i32, y: i32) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = Rgb565>,
 {

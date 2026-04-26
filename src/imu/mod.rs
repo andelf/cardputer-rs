@@ -93,7 +93,8 @@ where
             return Err(Error::InvalidChipId(chip_id));
         }
 
-        self.write_reg(REG_CMD, CMD_SOFT_RESET).map_err(Error::I2c)?;
+        self.write_reg(REG_CMD, CMD_SOFT_RESET)
+            .map_err(Error::I2c)?;
         delay.delay_ms(10);
 
         self.write_reg(REG_PWR_CONF, 0x00).map_err(Error::I2c)?;
@@ -133,8 +134,10 @@ where
         let mut gyro = [0u8; 6];
         let mut temperature = [0u8; 2];
 
-        self.read_regs(REG_ACC_X_LSB, &mut accel).map_err(Error::I2c)?;
-        self.read_regs(REG_GYR_X_LSB, &mut gyro).map_err(Error::I2c)?;
+        self.read_regs(REG_ACC_X_LSB, &mut accel)
+            .map_err(Error::I2c)?;
+        self.read_regs(REG_GYR_X_LSB, &mut gyro)
+            .map_err(Error::I2c)?;
         self.read_regs(REG_TEMPERATURE_0, &mut temperature)
             .map_err(Error::I2c)?;
 

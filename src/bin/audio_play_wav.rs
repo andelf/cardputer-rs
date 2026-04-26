@@ -14,7 +14,9 @@ use cardputer_rs::{
     init_logging,
     keyboard::{Key, SpecialKey, Tca8418Keyboard},
     recording::format_bytes_short,
-    sdcard::{SdFile, SdVolumeManager, new_sdcard, new_volume_manager, open_raw_root_dir0, prepare_sdcard},
+    sdcard::{
+        SdFile, SdVolumeManager, new_sdcard, new_volume_manager, open_raw_root_dir0, prepare_sdcard,
+    },
 };
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
@@ -137,8 +139,7 @@ async fn main(spawner: Spawner) -> ! {
         .expect("failed to set ES8311 output volume");
     let i2c = codec.release();
 
-    let mut keyboard =
-        Tca8418Keyboard::new_and_init(i2c).expect("failed to init TCA8418 keyboard");
+    let mut keyboard = Tca8418Keyboard::new_and_init(i2c).expect("failed to init TCA8418 keyboard");
 
     let sdcard = new_sdcard(sd_spi, sd_cs);
     prepare_sdcard(&sdcard).expect("failed to initialize SD card");
@@ -204,8 +205,7 @@ async fn main(spawner: Spawner) -> ! {
                 }
                 Key::Special(SpecialKey::Down) | Key::Special(SpecialKey::Left) => {
                     if ui.volume_percent > 0 {
-                        ui.volume_percent =
-                            ui.volume_percent.saturating_sub(VOLUME_STEP_PERCENT);
+                        ui.volume_percent = ui.volume_percent.saturating_sub(VOLUME_STEP_PERCENT);
                         info!("player volume set to {}%", ui.volume_percent);
                         keyboard = apply_browsing_volume(keyboard, ui.volume_percent);
                         refresh_selection_info(&volume_mgr, root_dir, &mut ui, &mut header_buf);
@@ -391,7 +391,9 @@ fn apply_browsing_volume(
         .expect("failed to update ES8311 output volume");
     let i2c = codec.release();
     let mut keyboard = Tca8418Keyboard::new_with_modifiers(i2c, modifiers);
-    keyboard.init().expect("failed to reinit keyboard after volume change");
+    keyboard
+        .init()
+        .expect("failed to reinit keyboard after volume change");
     keyboard
         .drain_events()
         .expect("failed to drain keyboard events after volume change");
@@ -463,18 +465,10 @@ fn refresh_selection_info(
             let _ = write!(
                 ui.info,
                 "{} {} {}b {} V{}%",
-                format.sample_rate_hz,
-                channels,
-                format.bits_per_sample,
-                size,
-                ui.volume_percent
+                format.sample_rate_hz, channels, format.bits_per_sample, size, ui.volume_percent
             );
             if ui.skipped_overflow > 0 {
-                let _ = write!(
-                    ui.footer,
-                    "Fn+Arrows vol  more{}",
-                    ui.skipped_overflow
-                );
+                let _ = write!(ui.footer, "Fn+Arrows vol  more{}", ui.skipped_overflow);
             } else {
                 let _ = ui.footer.push_str("Tab/Bksp file  Enter play");
             }

@@ -5,8 +5,8 @@ use embassy_executor::Spawner;
 use esp_hal::{
     Async,
     dma::DmaRxBuf,
-    uart::uhci::{Uhci, UhciRx},
     uart::RxError,
+    uart::uhci::{Uhci, UhciRx},
 };
 use heapless::String;
 
@@ -20,6 +20,9 @@ static GPS_STATE: critical_section::Mutex<RefCell<GpsSnapshot>> =
 pub struct GpsSnapshot {
     pub sentence_kind: String<8>,
     pub status: String<24>,
+    pub fix_quality: String<16>,
+    pub fix_type: String<8>,
+    pub hdop: String<12>,
     pub utc_time: String<16>,
     pub satellites: String<8>,
     pub altitude: String<20>,
@@ -43,6 +46,9 @@ impl GpsSnapshot {
         Self {
             sentence_kind: String::new(),
             status: String::new(),
+            fix_quality: String::new(),
+            fix_type: String::new(),
+            hdop: String::new(),
             utc_time: String::new(),
             satellites: String::new(),
             altitude: String::new(),
@@ -128,7 +134,10 @@ fn publish_snapshot(snapshot: &mut GpsSnapshot) {
     });
 }
 
-fn ingest_uart_byte(line: &mut String<NMEA_LINE_CAPACITY>, byte: u8) -> Option<String<NMEA_LINE_CAPACITY>> {
+fn ingest_uart_byte(
+    line: &mut String<NMEA_LINE_CAPACITY>,
+    byte: u8,
+) -> Option<String<NMEA_LINE_CAPACITY>> {
     match byte {
         b'\r' => None,
         b'\n' => {
@@ -175,7 +184,7 @@ fn apply_nmea_line(state: &mut GpsSnapshot, line: &str) {
             let lon_dir = strip_checksum(fields.next().unwrap_or_default());
             let fix_quality = strip_checksum(fields.next().unwrap_or_default());
             let satellites = strip_checksum(fields.next().unwrap_or_default());
-            let _hdop = strip_checksum(fields.next().unwrap_or_default());
+            let hdop = strip_checksum(fields.next().unwrap_or_default());
             let altitude = strip_checksum(fields.next().unwrap_or_default());
 
             update_time(&mut state.utc_time, utc);
@@ -184,6 +193,21 @@ fn apply_nmea_line(state: &mut GpsSnapshot, line: &str) {
             update_satellites(&mut state.satellites, satellites);
             update_altitude(&mut state.altitude, altitude);
             update_fix_status(&mut state.status, fix_quality);
+            update_fix_quality(&mut state.fix_quality, fix_quality);
+            update_hdop(&mut state.hdop, hdop);
+        }
+        "GSA" => {
+            let _mode = strip_checksum(fields.next().unwrap_or_default());
+            let fix_type = strip_checksum(fields.next().unwrap_or_default());
+            for _ in 0..12 {
+                let _ = fields.next();
+            }
+            let _pdop = strip_checksum(fields.next().unwrap_or_default());
+            let hdop = strip_checksum(fields.next().unwrap_or_default());
+            let _vdop = strip_checksum(fields.next().unwrap_or_default());
+
+            update_fix_type(&mut state.fix_type, fix_type);
+            update_hdop(&mut state.hdop, hdop);
         }
         "RMC" => {
             let utc = strip_checksum(fields.next().unwrap_or_default());
@@ -230,6 +254,64 @@ fn update_fix_status(target: &mut String<24>, fix_quality: &str) {
         "5" => target.push_str("FIX FLT").ok(),
         _ => target.push_str("SEARCH").ok(),
     };
+}
+
+fn update_fix_quality(target: &mut String<16>, fix_quality: &str) {
+    target.clear();
+    let value = strip_checksum(fix_quality);
+    match value {
+        "0" | "" => {
+            target.push_str("none").ok();
+        }
+        "1" => {
+            target.push_str("gps").ok();
+        }
+        "2" => {
+            target.push_str("dgps").ok();
+        }
+        "4" => {
+            target.push_str("rtk").ok();
+        }
+        "5" => {
+            target.push_str("float").ok();
+        }
+        "6" => {
+            target.push_str("dead").ok();
+        }
+        other => {
+            push_truncated(target, other);
+        }
+    }
+}
+
+fn update_fix_type(target: &mut String<8>, fix_type: &str) {
+    target.clear();
+    match strip_checksum(fix_type) {
+        "1" => {
+            target.push_str("no-fix").ok();
+        }
+        "2" => {
+            target.push_str("2D").ok();
+        }
+        "3" => {
+            target.push_str("3D").ok();
+        }
+        "" => {
+            target.push_str("--").ok();
+        }
+        other => {
+            push_truncated(target, other);
+        }
+    }
+}
+
+fn update_hdop(target: &mut String<12>, hdop: &str) {
+    target.clear();
+    if hdop.is_empty() {
+        target.push_str("--").ok();
+        return;
+    }
+    push_truncated(target, hdop);
 }
 
 fn update_nav_status(target: &mut String<24>, valid: &str) {

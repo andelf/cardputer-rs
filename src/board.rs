@@ -121,9 +121,9 @@ impl Board {
         let sd = SdParts {
             spi: Spi::new(peripherals.SPI2, sd_spi_config())
                 .expect("failed to create SPI2")
-            .with_sck(peripherals.GPIO40)
-            .with_mosi(peripherals.GPIO14)
-            .with_miso(peripherals.GPIO39),
+                .with_sck(peripherals.GPIO40)
+                .with_mosi(peripherals.GPIO14)
+                .with_miso(peripherals.GPIO39),
             cs: Output::new(peripherals.GPIO12, Level::High, OutputConfig::default()),
         };
 

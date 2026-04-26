@@ -156,8 +156,7 @@ async fn main(spawner: Spawner) -> ! {
         .expect("failed to init ES8311 microphone path");
     let i2c = codec.release();
 
-    let mut keyboard =
-        Tca8418Keyboard::new_and_init(i2c).expect("failed to init TCA8418 keyboard");
+    let mut keyboard = Tca8418Keyboard::new_and_init(i2c).expect("failed to init TCA8418 keyboard");
 
     let sdcard = new_sdcard(sd_spi, sd_cs);
     prepare_sdcard(&sdcard).expect("failed to initialize SD card");

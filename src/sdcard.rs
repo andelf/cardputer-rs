@@ -49,15 +49,14 @@ pub type SdFile<'a> = embedded_sdmmc::File<
 >;
 pub type SdVolumeManager<'a> =
     VolumeManager<SdFatCard<'a>, FixedTimeSource, MAX_OPEN_DIRS, MAX_OPEN_FILES, MAX_OPEN_VOLUMES>;
-pub type SdVolume<'a> =
-    embedded_sdmmc::Volume<
-        'a,
-        SdFatCard<'a>,
-        FixedTimeSource,
-        MAX_OPEN_DIRS,
-        MAX_OPEN_FILES,
-        MAX_OPEN_VOLUMES,
-    >;
+pub type SdVolume<'a> = embedded_sdmmc::Volume<
+    'a,
+    SdFatCard<'a>,
+    FixedTimeSource,
+    MAX_OPEN_DIRS,
+    MAX_OPEN_FILES,
+    MAX_OPEN_VOLUMES,
+>;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FixedTimeSource;
@@ -81,8 +80,8 @@ pub fn sd_data_spi_config() -> SpiConfig {
 }
 
 pub fn new_sdcard<'a>(spi: Spi<'a, Blocking>, cs: Output<'a>) -> SdFatCard<'a> {
-    let sd_device =
-        SdSpiDevice::new(spi, cs, Delay::new()).expect("failed to build exclusive SPI device for SD");
+    let sd_device = SdSpiDevice::new(spi, cs, Delay::new())
+        .expect("failed to build exclusive SPI device for SD");
     SdCard::new(sd_device, Delay::new())
 }
 
@@ -93,7 +92,10 @@ pub fn switch_sdcard_to_data_rate(sdcard: &SdFatCard<'_>) -> Result<(), SpiConfi
 pub fn prepare_sdcard(sdcard: &SdFatCard<'_>) -> Result<u64, embedded_sdmmc::sdcard::Error> {
     let bytes = sdcard.num_bytes()?;
     if let Err(err) = switch_sdcard_to_data_rate(sdcard) {
-        warn!("sd data-rate switch failed, staying at init frequency: {:?}", err);
+        warn!(
+            "sd data-rate switch failed, staying at init frequency: {:?}",
+            err
+        );
     }
     Ok(bytes)
 }

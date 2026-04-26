@@ -38,8 +38,7 @@ use log::info;
 const RECORD_SAMPLE_RATE_HZ: u32 = 16_000;
 const PLAYBACK_SAMPLE_RATE_HZ: u32 = 48_000;
 const MAX_RECORD_SECONDS: u32 = 5;
-const MAX_RECORD_SAMPLES: usize =
-    (RECORD_SAMPLE_RATE_HZ as usize) * (MAX_RECORD_SECONDS as usize);
+const MAX_RECORD_SAMPLES: usize = (RECORD_SAMPLE_RATE_HZ as usize) * (MAX_RECORD_SECONDS as usize);
 const DMA_RX_BYTES: usize = 4 * 4092;
 const DMA_TX_BYTES: usize = 4 * 4092;
 const UI_REFRESH_MS: u64 = 50;
@@ -149,8 +148,7 @@ async fn main(spawner: Spawner) -> ! {
         .expect("failed to set ES8311 microphone gain");
     let i2c = codec.release();
 
-    let mut keyboard =
-        Tca8418Keyboard::new_and_init(i2c).expect("failed to init TCA8418 keyboard");
+    let mut keyboard = Tca8418Keyboard::new_and_init(i2c).expect("failed to init TCA8418 keyboard");
 
     let recording = unsafe { &mut *core::ptr::addr_of_mut!(RECORDING_PCM) };
     let mut raw = [0u8; DMA_RX_BYTES];
@@ -454,7 +452,11 @@ where
 
     let mut footer = String::<64>::new();
     let elapsed = ui.meter.samples_recorded / u64::from(RECORD_SAMPLE_RATE_HZ);
-    let _ = write!(footer, "{} / {} s peak:{}", elapsed, MAX_RECORD_SECONDS, ui.meter.peak_abs);
+    let _ = write!(
+        footer,
+        "{} / {} s peak:{}",
+        elapsed, MAX_RECORD_SECONDS, ui.meter.peak_abs
+    );
     Text::new(&footer, Point::new(24, 112), body_style).draw(display)?;
 
     if ui.meter.samples_recorded == 0 {

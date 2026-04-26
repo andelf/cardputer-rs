@@ -18,7 +18,9 @@ use cardputer_rs::{
         read_current_sequence, write_next_sequence,
     },
     recording_decode::decode_pcm16_stereo_average,
-    sdcard::{SdFile, SdVolumeManager, new_sdcard, new_volume_manager, open_volume0, prepare_sdcard},
+    sdcard::{
+        SdFile, SdVolumeManager, new_sdcard, new_volume_manager, open_volume0, prepare_sdcard,
+    },
 };
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Instant, Timer};
@@ -193,8 +195,7 @@ async fn main(spawner: Spawner) -> ! {
         .expect("failed to set ES8311 microphone gain");
     let i2c = codec.release();
 
-    let mut keyboard =
-        Tca8418Keyboard::new_and_init(i2c).expect("failed to init TCA8418 keyboard");
+    let mut keyboard = Tca8418Keyboard::new_and_init(i2c).expect("failed to init TCA8418 keyboard");
 
     let sdcard = new_sdcard(sd_spi, sd_cs);
     prepare_sdcard(&sdcard).expect("failed to initialize SD card");
@@ -253,14 +254,16 @@ async fn main(spawner: Spawner) -> ! {
                 Key::Special(SpecialKey::Tab)
                     if ui.mode == UiMode::Browsing && ui.selected_file().is_some() =>
                 {
-                    let file = ui.selected_file().cloned().expect("selected file must exist");
+                    let file = ui
+                        .selected_file()
+                        .cloned()
+                        .expect("selected file must exist");
                     let format = inspect_wav_file(&volume_mgr, file.name.as_str(), &mut header_buf);
 
                     match format {
                         Ok(format) if is_supported_wav(format) => {
                             ui.set_playing(file.name.as_str());
-                            draw_dynamic_ui(&mut display, &ui)
-                                .expect("failed to draw playing UI");
+                            draw_dynamic_ui(&mut display, &ui).expect("failed to draw playing UI");
 
                             let i2c = keyboard.release();
                             let mut codec = Es8311::new(i2c);
@@ -292,8 +295,7 @@ async fn main(spawner: Spawner) -> ! {
                                 let _ = write!(info, "played {}", file.name);
                             }
                             ui.set_browsing_info(&info, "Arrows file  Tab play  Enter rec");
-                            draw_dynamic_ui(&mut display, &ui)
-                                .expect("failed to redraw browse UI");
+                            draw_dynamic_ui(&mut display, &ui).expect("failed to redraw browse UI");
                         }
                         Ok(_) => {
                             ui.set_browsing_info("unsupported WAV", "Need PCM16 16k/48k");
@@ -302,8 +304,7 @@ async fn main(spawner: Spawner) -> ! {
                         }
                         Err(_) => {
                             ui.set_browsing_info("bad WAV header", "Pick another file");
-                            draw_dynamic_ui(&mut display, &ui)
-                                .expect("failed to draw bad WAV UI");
+                            draw_dynamic_ui(&mut display, &ui).expect("failed to draw bad WAV UI");
                         }
                     }
                 }
@@ -538,9 +539,7 @@ async fn play_selected_file<'a>(
     let mut timed_out = false;
 
     loop {
-        let available = transfer
-            .available()
-            .expect("failed to query playback DMA");
+        let available = transfer.available().expect("failed to query playback DMA");
         if available > 0 {
             let written = transfer
                 .push_with(|buffer| fill_tx_buffer(&file, format, buffer, mono_stage))
@@ -638,15 +637,16 @@ fn refresh_browser_info<'a>(
     let result = inspect_wav_file(volume_mgr, file.name.as_str(), header_buf);
     match result {
         Ok(format) if is_supported_wav(format) => {
-            let channels = if format.channels == 1 { "mono" } else { "stereo" };
+            let channels = if format.channels == 1 {
+                "mono"
+            } else {
+                "stereo"
+            };
             ui.stats_line.clear();
             let _ = write!(
                 ui.stats_line,
                 "{} {} {}b {}",
-                format.sample_rate_hz,
-                channels,
-                format.bits_per_sample,
-                size
+                format.sample_rate_hz, channels, format.bits_per_sample, size
             );
             ui.footer_line.clear();
             let _ = ui.footer_line.push_str("Arrows file  Tab play  Enter rec");
@@ -667,7 +667,9 @@ fn refresh_browser_info<'a>(
 }
 
 fn find_file_index(ui: &UiState, file_name: &str) -> Option<usize> {
-    ui.files.iter().position(|entry| entry.name.as_str() == file_name)
+    ui.files
+        .iter()
+        .position(|entry| entry.name.as_str() == file_name)
 }
 
 fn inspect_wav_file<'a>(
@@ -814,8 +816,12 @@ where
     Line::new(Point::new(18, 58), Point::new(220, 58))
         .into_styled(PrimitiveStyle::with_stroke(Rgb565::MAGENTA, 1))
         .draw(display)?;
-    Text::new("Enter rec  Arrows file  Tab play", Point::new(24, 102), body_style)
-        .draw(display)?;
+    Text::new(
+        "Enter rec  Arrows file  Tab play",
+        Point::new(24, 102),
+        body_style,
+    )
+    .draw(display)?;
 
     Ok(())
 }

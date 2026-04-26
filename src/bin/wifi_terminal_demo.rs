@@ -44,7 +44,9 @@ use esp_hal::{
     time::Rate,
     timer::timg::TimerGroup,
 };
-use esp_radio::wifi::{self, AuthenticationMethod, Config as WifiConfig, Interface, WifiController, sta::StationConfig};
+use esp_radio::wifi::{
+    self, AuthenticationMethod, Config as WifiConfig, Interface, WifiController, sta::StationConfig,
+};
 use heapless::{String, Vec};
 use log::{info, warn};
 use static_cell::StaticCell;
@@ -446,8 +448,8 @@ async fn main(spawner: Spawner) -> ! {
         }
     }
 
-    let (mut controller, interfaces) = wifi::new(peripherals.WIFI, Default::default())
-        .expect("failed to init wifi controller");
+    let (mut controller, interfaces) =
+        wifi::new(peripherals.WIFI, Default::default()).expect("failed to init wifi controller");
 
     let rng = Rng::new();
     let seed = (rng.random() as u64) << 32 | rng.random() as u64;

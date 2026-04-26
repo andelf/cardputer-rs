@@ -38,7 +38,9 @@ use esp_hal::{
     time::Rate,
     timer::timg::TimerGroup,
 };
-use esp_radio::wifi::{self, AuthenticationMethod, Config as WifiConfig, Interface, WifiController, sta::StationConfig};
+use esp_radio::wifi::{
+    self, AuthenticationMethod, Config as WifiConfig, Interface, WifiController, sta::StationConfig,
+};
 use log::{info, warn};
 use static_cell::StaticCell;
 
@@ -156,8 +158,8 @@ async fn main(spawner: Spawner) -> ! {
     )
     .expect("failed to draw boot UI");
 
-    let (mut controller, interfaces) = wifi::new(peripherals.WIFI, Default::default())
-        .expect("failed to init wifi controller");
+    let (mut controller, interfaces) =
+        wifi::new(peripherals.WIFI, Default::default()).expect("failed to init wifi controller");
 
     let (ssid, pass) = match (WIFI_SSID, WIFI_PASS) {
         (Some(ssid), Some(pass)) if !ssid.is_empty() => (ssid, pass),
@@ -282,7 +284,8 @@ async fn main(spawner: Spawner) -> ! {
             }
             Err(err) => {
                 if let wifi::WifiError::Disconnected(info) = err {
-                    LAST_DISCONNECT_REASON.store(disconnect_reason_code(info.reason), Ordering::Relaxed);
+                    LAST_DISCONNECT_REASON
+                        .store(disconnect_reason_code(info.reason), Ordering::Relaxed);
                     LAST_DISCONNECT_RSSI.store(info.rssi, Ordering::Relaxed);
                 }
                 warn!("wifi connect failed: {err:?}");
@@ -580,7 +583,9 @@ fn auth_mode_code(mode: AuthenticationMethod) -> u32 {
         AuthenticationMethod::Wpa => 2,
         AuthenticationMethod::Wpa2Personal => 3,
         AuthenticationMethod::WpaWpa2Personal => 4,
-        AuthenticationMethod::Wpa3Personal | AuthenticationMethod::Wpa3ExtPsk | AuthenticationMethod::Wpa3ExtPskMixed => 6,
+        AuthenticationMethod::Wpa3Personal
+        | AuthenticationMethod::Wpa3ExtPsk
+        | AuthenticationMethod::Wpa3ExtPskMixed => 6,
         AuthenticationMethod::Wpa2Wpa3Personal => 7,
         _ => 255,
     }

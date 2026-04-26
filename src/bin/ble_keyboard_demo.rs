@@ -11,34 +11,33 @@ use core::fmt::Write;
 use core::ops::Range;
 
 use cardputer_rs::{
+    ble::bond_store::{BondFlash, clear_bond, load_bond, save_bond},
     board::{Board, BoardI2c, pins},
     display::build_cardputer_display,
     init_logging,
     keyboard::{Key, KeyEvent, SpecialKey, Tca8418Keyboard},
 };
-use embassy_executor::Spawner;
 use embassy_embedded_hal::adapter::BlockingAsync;
+use embassy_executor::Spawner;
 use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Timer};
-use embedded_storage::nor_flash::{NorFlash, ReadNorFlash};
 use embedded_graphics::{
-    mono_font::{MonoTextStyle, ascii::FONT_10X20, ascii::FONT_6X10},
+    mono_font::{MonoTextStyle, ascii::FONT_6X10, ascii::FONT_10X20},
     pixelcolor::Rgb565,
     prelude::*,
     primitives::{PrimitiveStyleBuilder, Rectangle},
     text::Text,
 };
+use embedded_storage::nor_flash::{NorFlash, ReadNorFlash};
 use esp_backtrace as _;
 use esp_radio::ble::controller::BleConnector;
 use esp_storage::FlashStorage;
 use heapless::String;
 use log::{info, warn};
-use postcard::{from_bytes, to_slice};
 use rand_chacha::ChaCha8Rng;
 use rand_core::SeedableRng;
-use sequential_storage::{cache::NoCache, map};
-use serde::{Deserialize, Serialize};
+use sequential_storage::cache::NoCache;
 use trouble_host::prelude::*;
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -55,16 +54,17 @@ const MOD_LSHIFT: u8 = 0x02;
 const MOD_LALT: u8 = 0x04;
 const MOD_LMETA: u8 = 0x08;
 
-static mut DYNAMIC_FB: [Rgb565; DYNAMIC_FB_W * DYNAMIC_FB_H] = [PANEL_BG; DYNAMIC_FB_W * DYNAMIC_FB_H];
+static mut DYNAMIC_FB: [Rgb565; DYNAMIC_FB_W * DYNAMIC_FB_H] =
+    [PANEL_BG; DYNAMIC_FB_W * DYNAMIC_FB_H];
 const BOND_BUFFER_BYTES: usize = 128;
 const BOND_FLASH_KEY: u8 = 1;
 
 static HID_REPORT_MAP: [u8; 67] = [
-    0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25,
-    0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95,
-    0x01, 0x81, 0x03, 0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x25, 0x01, 0x75, 0x01, 0x95, 0x05,
-    0x91, 0x02, 0x95, 0x03, 0x91, 0x03, 0x05, 0x07, 0x19, 0x00, 0x29, 0xDD, 0x26, 0xFF, 0x00,
-    0x75, 0x08, 0x95, 0x06, 0x81, 0x00, 0xC0,
+    0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01,
+    0x75, 0x01, 0x95, 0x08, 0x81, 0x02, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x01, 0x81,
+    0x03, 0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x25, 0x01, 0x75, 0x01, 0x95, 0x05, 0x91, 0x02, 0x95,
+    0x03, 0x91, 0x03, 0x05, 0x07, 0x19, 0x00, 0x29, 0xDD, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x06,
+    0x81, 0x00, 0xC0,
 ];
 
 #[gatt_service(uuid = service::HUMAN_INTERFACE_DEVICE)]
@@ -75,13 +75,25 @@ struct HidService {
     report_map: [u8; 67],
     #[characteristic(uuid = "2a4c", write_without_response, permissions(encrypted))]
     hid_control_point: u8,
-    #[characteristic(uuid = "2a4e", read, write_without_response, value = 1, permissions(encrypted))]
+    #[characteristic(
+        uuid = "2a4e",
+        read,
+        write_without_response,
+        value = 1,
+        permissions(encrypted)
+    )]
     protocol_mode: u8,
     #[descriptor(uuid = "2908", read = encrypted, value = [0u8, 1u8])]
     #[characteristic(uuid = "2a4d", read, notify, permissions(encrypted))]
     input_keyboard: [u8; 8],
     #[descriptor(uuid = "2908", read = encrypted, value = [0u8, 2u8])]
-    #[characteristic(uuid = "2a4d", read, write, write_without_response, permissions(encrypted))]
+    #[characteristic(
+        uuid = "2a4d",
+        read,
+        write,
+        write_without_response,
+        permissions(encrypted)
+    )]
     output_keyboard: [u8; 1],
 }
 
@@ -89,17 +101,6 @@ struct HidService {
 struct Server {
     hid_service: HidService,
 }
-
-#[derive(Clone, Serialize, Deserialize)]
-struct StoredBondInformation(BondInformation);
-
-#[derive(Clone, Serialize, Deserialize)]
-enum StoredBondRecord {
-    Empty,
-    Bond(StoredBondInformation),
-}
-
-type BondFlash = BlockingAsync<FlashStorage<'static>>;
 
 #[derive(Clone, Copy)]
 struct UiState {
@@ -211,7 +212,8 @@ async fn main(spawner: Spawner) -> ! {
     draw_static_ui(&mut display).expect("failed to draw BLE keyboard static UI");
     draw_dynamic_ui(&mut display, UiState::default()).expect("failed to draw boot UI");
 
-    let connector = BleConnector::new(bt, Default::default()).expect("failed to init BLE connector");
+    let connector =
+        BleConnector::new(bt, Default::default()).expect("failed to init BLE connector");
     let controller: ExternalController<_, 20> = ExternalController::new(connector);
     let mut seed = [0u8; 32];
     let entropy = esp_hal::rng::Rng::new();
@@ -235,33 +237,20 @@ async fn main(spawner: Spawner) -> ! {
     let mut flash = BlockingAsync::new(flash_storage);
     let mut bond_cache = NoCache::new();
     let mut bond_buffer = [0u8; BOND_BUFFER_BYTES];
-    let stored_bond = match map::fetch_item::<u8, &[u8], _>(
+    let stored_bond = load_bond(
         &mut flash,
         storage_range.clone(),
         &mut bond_cache,
         &mut bond_buffer,
-        &BOND_FLASH_KEY,
+        BOND_FLASH_KEY,
     )
-    .await
-    {
-        Ok(Some(bytes)) => match from_bytes::<StoredBondRecord>(bytes) {
-            Ok(StoredBondRecord::Bond(StoredBondInformation(bond))) => {
-                info!("restoring stored bond");
-                stack.add_bond_information(bond.clone()).expect("failed to restore bond");
-                Some(bond)
-            }
-            Ok(StoredBondRecord::Empty) => None,
-            Err(err) => {
-                warn!("failed to decode bond store: {:?}", err);
-                None
-            }
-        },
-        Ok(None) => None,
-        Err(err) => {
-            warn!("failed to read bond store: {:?}", err);
-            None
-        }
-    };
+    .await;
+    if let Some(bond) = stored_bond.as_ref() {
+        info!("restoring stored bond");
+        stack
+            .add_bond_information(bond.clone())
+            .expect("failed to restore bond");
+    }
     let mut peripheral = stack.peripheral();
     let runner = stack.runner();
 
@@ -280,7 +269,15 @@ async fn main(spawner: Spawner) -> ! {
 
     select(
         ble_runner_task(runner),
-        app_loop(&mut display, &mut keyboard, &mut peripheral, &server, &mut flash, storage_range, stored_bond),
+        app_loop(
+            &mut display,
+            &mut keyboard,
+            &mut peripheral,
+            &server,
+            &mut flash,
+            storage_range,
+            stored_bond,
+        ),
     )
     .await;
 
@@ -318,7 +315,9 @@ where
 
         match advertise("Cardputer Adv KB", peripheral, server).await {
             Ok(conn) => {
-                conn.raw().set_bondable(true).expect("failed to set bondable");
+                conn.raw()
+                    .set_bondable(true)
+                    .expect("failed to set bondable");
                 ui.connected = true;
                 ui.status = "Connected";
                 let _ = draw_dynamic_ui(display, ui);
@@ -374,31 +373,27 @@ async fn connection_loop<D, P>(
                     info!("ble disconnected: {:?}", reason);
                     break;
                 }
-                GattConnectionEvent::PairingComplete { security_level, bond } => {
+                GattConnectionEvent::PairingComplete {
+                    security_level,
+                    bond,
+                } => {
                     info!("pairing complete: {:?}", security_level);
                     if let Some(bond) = bond {
-                        let record = StoredBondRecord::Bond(StoredBondInformation(bond.clone()));
-                        let mut encoded = [0u8; BOND_BUFFER_BYTES];
-                        match to_slice(&record, &mut encoded) {
-                            Ok(serialized) => {
-                                let serialized: &[u8] = serialized;
-                                if let Err(err) = map::store_item(
-                                    flash,
-                                    storage_range.clone(),
-                                    cache,
-                                    bond_buffer,
-                                    &BOND_FLASH_KEY,
-                                    &serialized,
-                                )
-                                .await
-                                {
-                                    warn!("failed to store bond: {:?}", err);
-                                } else {
-                                    *stored_bond = Some(bond);
-                                    info!("bond information stored");
-                                }
+                        match save_bond(
+                            flash,
+                            storage_range.clone(),
+                            cache,
+                            bond_buffer,
+                            BOND_FLASH_KEY,
+                            &bond,
+                        )
+                        .await
+                        {
+                            Ok(()) => {
+                                *stored_bond = Some(bond);
+                                info!("bond information stored");
                             }
-                            Err(err) => warn!("failed to serialize bond: {:?}", err),
+                            Err(err) => warn!("failed to store bond: {:?}", err),
                         }
                     }
                     ui.status = "Paired";
@@ -407,27 +402,18 @@ async fn connection_loop<D, P>(
                 GattConnectionEvent::PairingFailed(err) => {
                     warn!("pairing failed: {:?}", err);
                     if stored_bond.take().is_some() {
-                        let record = StoredBondRecord::Empty;
-                        let mut encoded = [0u8; BOND_BUFFER_BYTES];
-                        match to_slice(&record, &mut encoded) {
-                            Ok(serialized) => {
-                                let serialized: &[u8] = serialized;
-                                if let Err(store_err) = map::store_item(
-                                    flash,
-                                    storage_range.clone(),
-                                    cache,
-                                    bond_buffer,
-                                    &BOND_FLASH_KEY,
-                                    &serialized,
-                                )
-                                .await
-                                {
-                                    warn!("failed to clear bond store: {:?}", store_err);
-                                } else {
-                                    info!("cleared stale bond after pairing failure");
-                                }
-                            }
-                            Err(encode_err) => warn!("failed to serialize empty bond record: {:?}", encode_err),
+                        if let Err(err) = clear_bond(
+                            flash,
+                            storage_range.clone(),
+                            cache,
+                            bond_buffer,
+                            BOND_FLASH_KEY,
+                        )
+                        .await
+                        {
+                            warn!("failed to clear bond store: {:?}", err);
+                        } else {
+                            info!("cleared stale bond after pairing failure");
                         }
                     }
                     ui.status = "Pair failed";
@@ -439,7 +425,11 @@ async fn connection_loop<D, P>(
                         GattEvent::Write(write) => is_hid_handle(server, write.handle()),
                         _ => false,
                     };
-                    let secured = conn.raw().security_level().map(|level| level.encrypted()).unwrap_or(false);
+                    let secured = conn
+                        .raw()
+                        .security_level()
+                        .map(|level| level.encrypted())
+                        .unwrap_or(false);
 
                     let reply = if requires_security && !secured {
                         event.reject(AttErrorCode::INSUFFICIENT_AUTHENTICATION)
@@ -484,7 +474,12 @@ async fn connection_loop<D, P>(
                         ui.last_key = Some(event.key);
                         ui.modifiers = hid.modifiers;
                         dirty = true;
-                        send_hid_report(server, conn, keyboard_report(hid.modifiers | extra_modifiers, usage)).await;
+                        send_hid_report(
+                            server,
+                            conn,
+                            keyboard_report(hid.modifiers | extra_modifiers, usage),
+                        )
+                        .await;
                         Timer::after(Duration::from_millis(8)).await;
                         send_hid_report(server, conn, keyboard_report(hid.modifiers, 0)).await;
                     }
@@ -515,7 +510,12 @@ async fn send_hid_report<P: PacketPool>(
     conn: &GattConnection<'_, '_, P>,
     report: [u8; 8],
 ) {
-    if let Err(err) = server.hid_service.input_keyboard.notify(conn, &report).await {
+    if let Err(err) = server
+        .hid_service
+        .input_keyboard
+        .notify(conn, &report)
+        .await
+    {
         warn!("hid notify failed: {:?}", err);
     }
 }

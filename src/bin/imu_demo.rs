@@ -16,7 +16,7 @@ use cardputer_rs::{
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use embedded_graphics::{
-    mono_font::{MonoTextStyle, ascii::FONT_10X20, ascii::FONT_6X10},
+    mono_font::{MonoTextStyle, ascii::FONT_6X10, ascii::FONT_10X20},
     pixelcolor::Rgb565,
     prelude::*,
     primitives::{Circle, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
@@ -118,15 +118,8 @@ async fn main(spawner: Spawner) -> ! {
         spi,
     } = board.display;
     let mut display_buf = [0u8; 512];
-    let mut display = build_cardputer_display(
-        spi,
-        dc,
-        cs,
-        rst,
-        &mut display_buf,
-        &mut board.delay,
-    )
-    .expect("failed to init Cardputer display");
+    let mut display = build_cardputer_display(spi, dc, cs, rst, &mut display_buf, &mut board.delay)
+        .expect("failed to init Cardputer display");
     let _backlight = backlight;
 
     let mut imu = Bmi270::new(board.i2c);
@@ -222,15 +215,23 @@ fn draw_text_region(canvas: &mut FrameBuffer<'_>, state: UiState) {
     let _ = canvas.clear(PANEL_BG);
 
     let mut meta = String::<48>::new();
-    let _ = write!(
-        meta,
-        "id {:02X} st {:02X}",
-        state.chip_id, state.status
-    );
+    let _ = write!(meta, "id {:02X} st {:02X}", state.chip_id, state.status);
     let _ = Text::new(&meta, Point::new(2, 10), dim_style).draw(canvas);
 
-    draw_axes(canvas, "ACC", state.sample.accel, Point::new(2, 28), body_style);
-    draw_axes(canvas, "GYR", state.sample.gyro, Point::new(2, 56), body_style);
+    draw_axes(
+        canvas,
+        "ACC",
+        state.sample.accel,
+        Point::new(2, 28),
+        body_style,
+    );
+    draw_axes(
+        canvas,
+        "GYR",
+        state.sample.gyro,
+        Point::new(2, 56),
+        body_style,
+    );
 
     let mut temp = String::<32>::new();
     let _ = write!(temp, "Temp {:>5.1}C", state.sample.temperature_celsius());
@@ -247,16 +248,11 @@ fn draw_axes<D>(
     axis: cardputer_rs::imu::Axis3,
     origin: Point,
     style: MonoTextStyle<'_, Rgb565>,
-) 
-where
+) where
     D: DrawTarget<Color = Rgb565>,
 {
     let mut line = String::<48>::new();
-    let _ = write!(
-        line,
-        "{} {:+4} {:+4} {:+4}",
-        label, axis.x, axis.y, axis.z
-    );
+    let _ = write!(line, "{} {:+4} {:+4} {:+4}", label, axis.x, axis.y, axis.z);
     let _ = Text::new(&line, origin, style).draw(display);
 }
 

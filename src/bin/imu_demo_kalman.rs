@@ -16,7 +16,7 @@ use cardputer_rs::{
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use embedded_graphics::{
-    mono_font::{MonoTextStyle, ascii::FONT_10X20, ascii::FONT_6X10},
+    mono_font::{MonoTextStyle, ascii::FONT_6X10, ascii::FONT_10X20},
     pixelcolor::Rgb565,
     prelude::*,
     primitives::{Circle, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
@@ -215,15 +215,8 @@ async fn main(spawner: Spawner) -> ! {
         spi,
     } = board.display;
     let mut display_buf = [0u8; 512];
-    let mut display = build_cardputer_display(
-        spi,
-        dc,
-        cs,
-        rst,
-        &mut display_buf,
-        &mut board.delay,
-    )
-    .expect("failed to init Cardputer display");
+    let mut display = build_cardputer_display(spi, dc, cs, rst, &mut display_buf, &mut board.delay)
+        .expect("failed to init Cardputer display");
     let _backlight = backlight;
 
     let mut imu = Bmi270::new(board.i2c);
@@ -324,11 +317,7 @@ fn draw_text_region(canvas: &mut FrameBuffer<'_>, state: UiState) {
     let _ = canvas.clear(PANEL_BG);
 
     let mut meta = String::<48>::new();
-    let _ = write!(
-        meta,
-        "id {:02X} st {:02X}",
-        state.chip_id, state.status
-    );
+    let _ = write!(meta, "id {:02X} st {:02X}", state.chip_id, state.status);
     let _ = Text::new(&meta, Point::new(2, 10), dim_style).draw(canvas);
 
     draw_axes_f32(
@@ -369,8 +358,7 @@ fn draw_axes_f32<D>(
     axis: Axis3f,
     origin: Point,
     style: MonoTextStyle<'_, Rgb565>,
-)
-where
+) where
     D: DrawTarget<Color = Rgb565>,
 {
     let mut line = String::<48>::new();

@@ -8,7 +8,9 @@
 use cardputer_rs::{
     board::pins,
     init_logging,
-    sdcard::{SdFatCard, SdSpiDevice, SdVolumeManager, new_volume_manager, prepare_sdcard, sd_spi_config},
+    sdcard::{
+        SdFatCard, SdSpiDevice, SdVolumeManager, new_volume_manager, prepare_sdcard, sd_spi_config,
+    },
 };
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
