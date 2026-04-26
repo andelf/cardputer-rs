@@ -60,8 +60,8 @@ const GPS_SEQ_FILE: &str = "GPSSEQ.TXT";
 const LOG_INTERVAL_MS: u64 = 1_000;
 const FLUSH_EVERY_LINES: u32 = 10;
 const TRACK_REDRAW_INTERVAL_MS: u64 = 300;
-const TEXT_LINE_W: u32 = 210;
-const TEXT_LINE_H: u32 = 11;
+const TEXT_LINE_W: u32 = 216;
+const TEXT_LINE_H: u32 = 13;
 const STATUS_MAX_CHARS: usize = 35;
 const TRACK_MAX_POINTS: usize = 1024;
 const TRACK_RAW_MAX_POINTS: usize = 4096;
@@ -500,7 +500,7 @@ where
                         browser.dirty = true;
                     } else if *view == ViewMode::Files && !logger_status.recording {
                         browser.dirty = true;
-                    } else if !logger_status.recording {
+                    } else if *view == ViewMode::Status && !logger_status.recording {
                         let file_name = build_gps_log_file_name(next_file_sequence);
                         match volume_mgr
                             .open_file_in_dir(
@@ -547,7 +547,7 @@ where
                     if *view == ViewMode::Files && browser.confirm_delete {
                         browser.confirm_delete = false;
                         browser.dirty = true;
-                    } else if logger_status.recording {
+                    } else if *view == ViewMode::Status && logger_status.recording {
                         let mut stop_ready = true;
                         if let Some(file) = active_log_file.as_ref() {
                             if let Err(err) = file.flush() {
@@ -646,18 +646,13 @@ where
                         }
                     }
                     ViewMode::Track => {
-                        *view = ViewMode::Status;
-                        ui_cache.clear();
-                        draw_static_ui(display, *view).ok();
+                        enter_status_view(view, display, ui_cache);
                     }
                     ViewMode::Status => {
                         if !logger_status.recording {
-                            *view = ViewMode::Files;
-                            refresh_file_browser(volume_mgr, root_dir, &mut browser);
-                            draw_static_ui(display, *view).ok();
-                            prepare_file_preview_loading(&mut browser);
-                            draw_file_browser(display, &browser).ok();
-                            refresh_file_preview(
+                            enter_files_view(
+                                view,
+                                display,
                                 volume_mgr,
                                 root_dir,
                                 &mut browser,
@@ -680,36 +675,22 @@ where
                         }
                     }
                     ViewMode::Status => {
-                        *view = ViewMode::Track;
-                        draw_static_ui(display, *view).ok();
-                        track.changed = true;
-                        track_render.invalidate();
+                        enter_track_view(
+                            view,
+                            display,
+                            &mut track,
+                            &mut track_render,
+                            &logger_status,
+                        );
                     }
-                    ViewMode::Track => {
-                        if !logger_status.recording {
-                            *view = ViewMode::Files;
-                            refresh_file_browser(volume_mgr, root_dir, &mut browser);
-                            draw_static_ui(display, *view).ok();
-                            prepare_file_preview_loading(&mut browser);
-                            draw_file_browser(display, &browser).ok();
-                            refresh_file_preview(
-                                volume_mgr,
-                                root_dir,
-                                &mut browser,
-                                &mut raw_track,
-                            );
-                        }
-                    }
+                    ViewMode::Track => {}
                 },
                 Key::Special(SpecialKey::Left) | Key::Char(',') => match *view {
                     ViewMode::Status => {
                         if !logger_status.recording {
-                            *view = ViewMode::Files;
-                            refresh_file_browser(volume_mgr, root_dir, &mut browser);
-                            draw_static_ui(display, *view).ok();
-                            prepare_file_preview_loading(&mut browser);
-                            draw_file_browser(display, &browser).ok();
-                            refresh_file_preview(
+                            enter_files_view(
+                                view,
+                                display,
                                 volume_mgr,
                                 root_dir,
                                 &mut browser,
@@ -718,43 +699,31 @@ where
                         }
                     }
                     ViewMode::Track => {
-                        *view = ViewMode::Status;
-                        ui_cache.clear();
-                        draw_static_ui(display, *view).ok();
+                        enter_status_view(view, display, ui_cache);
                     }
                     ViewMode::Files => {
-                        *view = ViewMode::Status;
-                        ui_cache.clear();
-                        draw_static_ui(display, *view).ok();
+                        enter_status_view(view, display, ui_cache);
                     }
                 },
                 Key::Special(SpecialKey::Right) | Key::Char('/') => match *view {
                     ViewMode::Status => {
-                        *view = ViewMode::Track;
-                        draw_static_ui(display, *view).ok();
-                        track.changed = true;
-                        track_render.invalidate();
+                        enter_track_view(
+                            view,
+                            display,
+                            &mut track,
+                            &mut track_render,
+                            &logger_status,
+                        );
                     }
-                    ViewMode::Track => {
-                        if !logger_status.recording {
-                            *view = ViewMode::Files;
-                            refresh_file_browser(volume_mgr, root_dir, &mut browser);
-                            draw_static_ui(display, *view).ok();
-                            prepare_file_preview_loading(&mut browser);
-                            draw_file_browser(display, &browser).ok();
-                            refresh_file_preview(
-                                volume_mgr,
-                                root_dir,
-                                &mut browser,
-                                &mut raw_track,
-                            );
-                        }
-                    }
+                    ViewMode::Track => {}
                     ViewMode::Files => {
-                        *view = ViewMode::Track;
-                        draw_static_ui(display, *view).ok();
-                        track.changed = true;
-                        track_render.invalidate();
+                        enter_track_view(
+                            view,
+                            display,
+                            &mut track,
+                            &mut track_render,
+                            &logger_status,
+                        );
                     }
                 },
                 Key::Char('r') | Key::Char('R') => {
@@ -882,6 +851,51 @@ where
         }
         Timer::after(Duration::from_millis(100)).await;
     }
+}
+
+fn enter_status_view<D>(view: &mut ViewMode, display: &mut D, ui_cache: &mut StatusUiCache)
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    *view = ViewMode::Status;
+    ui_cache.clear();
+    draw_static_ui(display, *view).ok();
+}
+
+fn enter_track_view<D>(
+    view: &mut ViewMode,
+    display: &mut D,
+    track: &mut DemoTrackState,
+    track_render: &mut DemoTrackRenderCache,
+    logger_status: &LoggerStatus,
+) where
+    D: DrawTarget<Color = Rgb565>,
+{
+    if !logger_status.recording {
+        return;
+    }
+    *view = ViewMode::Track;
+    draw_static_ui(display, *view).ok();
+    track.changed = true;
+    track_render.invalidate();
+}
+
+fn enter_files_view<D>(
+    view: &mut ViewMode,
+    display: &mut D,
+    volume_mgr: &SdVolumeManager<'_>,
+    root_dir: RawDirectory,
+    browser: &mut FileBrowserState,
+    raw_track: &mut DemoRawTrackState,
+) where
+    D: DrawTarget<Color = Rgb565>,
+{
+    *view = ViewMode::Files;
+    refresh_file_browser(volume_mgr, root_dir, browser);
+    draw_static_ui(display, *view).ok();
+    prepare_file_preview_loading(browser);
+    draw_file_browser(display, browser).ok();
+    refresh_file_preview(volume_mgr, root_dir, browser, raw_track);
 }
 
 fn write_jsonl(out: &mut String<384>, snapshot: &gps::GpsSnapshot) {
@@ -1364,13 +1378,8 @@ where
     match view {
         ViewMode::Status => {
             Text::new("GPS SD LOGGER", Point::new(16, 30), title_style).draw(display)?;
-            Text::new(
-                "Enter start  P pause  Esc stop",
-                Point::new(16, 108),
-                dim_style,
-            )
-            .draw(display)?;
-            Text::new("Arrows track", Point::new(136, 108), dim_style).draw(display)?;
+            Text::new("Enter start/stop  P pause", Point::new(16, 108), dim_style).draw(display)?;
+            Text::new("Down track while rec", Point::new(118, 108), dim_style).draw(display)?;
         }
         ViewMode::Track => {
             let _ = title_style;
@@ -1878,7 +1887,7 @@ where
     }
 
     Rectangle::new(
-        Point::new(origin.x, origin.y - (TEXT_LINE_H as i32 - 1)),
+        Point::new(origin.x - 2, origin.y - 10),
         Size::new(TEXT_LINE_W, TEXT_LINE_H),
     )
     .into_styled(PrimitiveStyleBuilder::new().fill_color(bg).build())
