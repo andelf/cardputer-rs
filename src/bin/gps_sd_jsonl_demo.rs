@@ -682,31 +682,13 @@ where
                     }
                 }
                 Key::Special(SpecialKey::Down) | Key::Char('.') => {
-                    if *view == ViewMode::Files {
-                        if !browser.confirm_delete && browser.move_selection(1) {
-                            prepare_file_preview_loading(&mut browser);
-                            draw_file_browser(display, &browser).ok();
-                            refresh_file_preview(
-                                volume_mgr,
-                                root_dir,
-                                &mut browser,
-                                &mut raw_track,
-                            );
-                        }
-                    } else {
-                        enter_next_view(
-                            next_view(*view, NavDirection::Next, logger_status.phase()),
-                            view,
-                            display,
-                            ui_cache,
-                            volume_mgr,
-                            root_dir,
-                            &mut browser,
-                            &mut raw_track,
-                            &mut track,
-                            &mut track_render,
-                            &logger_status,
-                        );
+                    if *view == ViewMode::Files
+                        && !browser.confirm_delete
+                        && browser.move_selection(1)
+                    {
+                        prepare_file_preview_loading(&mut browser);
+                        draw_file_browser(display, &browser).ok();
+                        refresh_file_preview(volume_mgr, root_dir, &mut browser, &mut raw_track);
                     }
                 }
                 Key::Special(SpecialKey::Left) | Key::Char(',') => {
