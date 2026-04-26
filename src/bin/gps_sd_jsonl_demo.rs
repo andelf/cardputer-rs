@@ -687,7 +687,15 @@ where
                 },
                 Key::Special(SpecialKey::Left) | Key::Char(',') => match *view {
                     ViewMode::Status => {
-                        if !logger_status.recording {
+                        if logger_status.recording {
+                            enter_track_view(
+                                view,
+                                display,
+                                &mut track,
+                                &mut track_render,
+                                &logger_status,
+                            );
+                        } else {
                             enter_files_view(
                                 view,
                                 display,
