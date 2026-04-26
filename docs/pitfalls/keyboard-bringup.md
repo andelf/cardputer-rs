@@ -16,11 +16,11 @@ The keyboard controller lives on the same I2C bus as the other onboard periphera
 
 The current Rust driver follows the register flow and key remap used by the official Cardputer sources:
 
-- `/tmp/M5Cardputer/src/utility/Keyboard/Keyboard.cpp`
-- `/tmp/M5Cardputer/src/utility/Keyboard/KeyboardReader/TCA8418.cpp`
-- `/tmp/M5Cardputer/src/utility/Keyboard/Keyboard.h`
-- `/tmp/M5Cardputer/examples/Basic/keyboard/inputText/inputText.ino`
-- `/tmp/M5Cardputer/examples/Basic/keyboard/singlePress/singlePress.ino`
+- `<local-reference>/M5Cardputer/src/utility/Keyboard/Keyboard.cpp`
+- `<local-reference>/M5Cardputer/src/utility/Keyboard/KeyboardReader/TCA8418.cpp`
+- `<local-reference>/M5Cardputer/src/utility/Keyboard/Keyboard.h`
+- `<local-reference>/M5Cardputer/examples/Basic/keyboard/inputText/inputText.ino`
+- `<local-reference>/M5Cardputer/examples/Basic/keyboard/singlePress/singlePress.ino`
 
 ## Required Init Sequence
 
@@ -84,7 +84,7 @@ The current Rust mapping covers:
 
 The integrated screen demo is:
 
-- [src/bin/keyboard_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/keyboard_demo.rs:1)
+- [src/bin/keyboard_demo.rs](/src/bin/keyboard_demo.rs)
 
 It currently uses polling against the event FIFO and redraws a compact text UI on the display.
 

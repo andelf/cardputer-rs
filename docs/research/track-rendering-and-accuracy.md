@@ -14,17 +14,17 @@ This is the working integration note for task `#16`.
 
 Related files:
 
-- [src/gps.rs](/Users/mono/Elec/ESP/cardputer-rs/src/gps.rs:1)
-- [src/bin/gps_sd_jsonl_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/gps_sd_jsonl_demo.rs:1)
-- [docs/research/track-params-chosen.md](/Users/mono/Elec/ESP/cardputer-rs/docs/research/track-params-chosen.md:1)
-- [scripts/gps_track_lab.py](/Users/mono/Elec/ESP/cardputer-rs/scripts/gps_track_lab.py:1)
-- [scripts/gps_track_sweep.py](/Users/mono/Elec/ESP/cardputer-rs/scripts/gps_track_sweep.py:1)
-- [scripts/render_track_report.py](/Users/mono/Elec/ESP/cardputer-rs/scripts/render_track_report.py:1)
+- [src/gps.rs](/src/gps.rs)
+- [src/bin/gps_sd_jsonl_demo.rs](/src/bin/gps_sd_jsonl_demo.rs)
+- [docs/research/track-params-chosen.md](/docs/research/track-params-chosen.md)
+- [scripts/gps_track_lab.py](/scripts/gps_track_lab.py)
+- [scripts/gps_track_sweep.py](/scripts/gps_track_sweep.py)
+- [scripts/render_track_report.py](/scripts/render_track_report.py)
 
 ## Dataset
 
 Current desktop evaluation uses the exported SD logs under
-[`tmp/httpd-export/`](/Users/mono/Elec/ESP/cardputer-rs/tmp/httpd-export:1):
+[`tmp/httpd-export/`](tmp/httpd-export:1):
 
 - `GPS0004.JSL`
 - `GPS0005.JSL`
@@ -36,7 +36,7 @@ to avoid overfitting to a single walk.
 ## Board State
 
 Current board firmware in
-[src/bin/gps_sd_jsonl_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/gps_sd_jsonl_demo.rs:1)
+[src/bin/gps_sd_jsonl_demo.rs](/src/bin/gps_sd_jsonl_demo.rs)
 contains these choices:
 
 - simplification: screen-space near-point merge + VW
@@ -68,7 +68,7 @@ This gives the next round a clean way to compare:
 ## Simplification Decision
 
 The detailed sweep and parameter justification live in
-[track-params-chosen.md](/Users/mono/Elec/ESP/cardputer-rs/docs/research/track-params-chosen.md:1).
+[track-params-chosen.md](/docs/research/track-params-chosen.md).
 
 Current default:
 
@@ -88,7 +88,7 @@ Reason:
 ## Desktop Comparison Snapshot
 
 The latest rendered report for `GPS0005.JSL` is under
-[`tmp/track-report/`](/Users/mono/Elec/ESP/cardputer-rs/tmp/track-report:1).
+[`tmp/track-report/`](tmp/track-report:1).
 
 Key numbers:
 
@@ -212,8 +212,8 @@ it is simpler, reversible, and keeps all trajectory information visible.
 
 Current tools:
 
-- [scripts/gps_track_filter.py](/Users/mono/Elec/ESP/cardputer-rs/scripts/gps_track_filter.py:1)
-- [docs/research/track-quality-filter.md](/Users/mono/Elec/ESP/cardputer-rs/docs/research/track-quality-filter.md:1)
+- [scripts/gps_track_filter.py](/scripts/gps_track_filter.py)
+- [docs/research/track-quality-filter.md](/docs/research/track-quality-filter.md)
 
 Old logs can be checked with `sats` gates. New logs produced after task
 `#12` can use real quality constraints:

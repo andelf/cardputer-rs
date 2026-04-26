@@ -23,7 +23,7 @@ The currently working path uses:
 
 The working example is:
 
-- [src/bin/display_colors.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/display_colors.rs:1)
+- [src/bin/display_colors.rs](/src/bin/display_colors.rs)
 
 ## What Failed
 

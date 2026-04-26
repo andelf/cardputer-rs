@@ -4,7 +4,7 @@
 
 This note records the bring-up pitfalls found while making the Cardputer-Adv BLE keyboard demo actually pair and type on a desktop host:
 
-- [src/bin/ble_keyboard_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/ble_keyboard_demo.rs:1)
+- [src/bin/ble_keyboard_demo.rs](/src/bin/ble_keyboard_demo.rs)
 
 The main symptoms looked like a generic BLE handshake problem at first, but the failures actually came from several smaller issues in sequence.
 

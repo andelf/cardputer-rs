@@ -4,8 +4,8 @@
 
 This note records the SD card lifetime bug exposed while building the integrated stream-record-plus-playback demo:
 
-- [src/bin/audio_record_stream_play_sd.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_stream_play_sd.rs:1)
-- [src/sdcard.rs](/Users/mono/Elec/ESP/cardputer-rs/src/sdcard.rs:1)
+- [src/bin/audio_record_stream_play_sd.rs](/src/bin/audio_record_stream_play_sd.rs)
+- [src/sdcard.rs](/src/sdcard.rs)
 
 The direct symptom looked like an audio-demo failure, but the root cause sat in the `embedded-sdmmc` handle model.
 
@@ -19,9 +19,9 @@ failed to open SD volume 0: TooManyOpenVolumes
 
 The backtrace consistently pointed into:
 
-- [sdcard.rs](/Users/mono/Elec/ESP/cardputer-rs/src/sdcard.rs:84)
-- [audio_record_stream_play_sd.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_stream_play_sd.rs:573)
-- [audio_record_stream_play_sd.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_stream_play_sd.rs:606)
+- [sdcard.rs](/src/sdcard.rs)
+- [audio_record_stream_play_sd.rs](/src/bin/audio_record_stream_play_sd.rs)
+- [audio_record_stream_play_sd.rs](/src/bin/audio_record_stream_play_sd.rs)
 
 This happened before any meaningful audio work, so the failure was in SD resource ownership, not in codec or I2S logic.
 

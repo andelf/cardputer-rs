@@ -4,9 +4,9 @@
 
 This note records the format-mismatch issue found in the recording demos:
 
-- [src/bin/audio_record_wav.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav.rs:1)
-- [src/bin/audio_record_wav_key.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav_key.rs:1)
-- [src/bin/audio_record_wav_stream.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav_stream.rs:1)
+- [src/bin/audio_record_wav.rs](/src/bin/audio_record_wav.rs)
+- [src/bin/audio_record_wav_key.rs](/src/bin/audio_record_wav_key.rs)
+- [src/bin/audio_record_wav_stream.rs](/src/bin/audio_record_wav_stream.rs)
 
 The affected symptom was easiest to hear from the streamed WAV recorder, but the root cause sat in the shared microphone capture assumptions.
 

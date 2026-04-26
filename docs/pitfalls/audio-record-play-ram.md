@@ -4,7 +4,7 @@
 
 This note records the bring-up pitfalls found while building the RAM-only integrated record and playback demo:
 
-- [src/bin/audio_record_play_ram.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_play_ram.rs:1)
+- [src/bin/audio_record_play_ram.rs](/src/bin/audio_record_play_ram.rs)
 
 The goal of this demo was to validate a single-binary record-then-play workflow before moving audio session logic into the library.
 

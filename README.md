@@ -64,16 +64,16 @@
 - 新增 `display_wifi_demo`，先完成 STA 配置和连接状态展示
 - 当前示例先做连接 bring-up，后续再接入网络协议和业务流
 
-完整外设进度见 [docs/peripherals-progress.md](/Users/mono/Elec/ESP/cardputer-rs/docs/peripherals-progress.md:1)。
+完整外设进度见 [docs/peripherals-progress.md](/docs/peripherals-progress.md)。
 
 ## Board references
 
 本机资料路径：
 
-- 板级文档：`/Users/mono/Elec/boards/m5stack-cardputer-adv.md`
-- 官方 Arduino 参考：`/tmp/M5Cardputer`
-- 官方 factory firmware：`/tmp/M5Cardputer-UserDemo`
-- 其他本机参考见 [AGENTS.md](/Users/mono/Elec/ESP/cardputer-rs/AGENTS.md:1)
+- 板级文档：`<local-board-docs>/m5stack-cardputer-adv.md`
+- 官方 Arduino 参考：`<local-reference>/M5Cardputer`
+- 官方 factory firmware：`<local-reference>/M5Cardputer-UserDemo`
+- 其他本机参考见 [AGENTS.md](/AGENTS.md)
 
 常用引脚：
 
@@ -227,16 +227,16 @@ cargo run --bin audio_record_wav
 显式用 `espflash` 烧录：
 
 ```bash
-espflash flash --chip esp32s3 --before usb-reset --after watchdog-reset target/xtensa-esp32s3-none-elf/debug/audio_record_wav
+espflash flash --chip esp32s3 --baud 1500000 --before default-reset --after hard-reset --port /dev/tty.usbmodemXXXX target/xtensa-esp32s3-none-elf/debug/audio_record_wav
 ```
 
 串口监视：
 
 ```bash
-espflash monitor --chip esp32s3 --port /dev/cu.usbmodem101 --monitor-baud 115200 --log-format serial --non-interactive
+espflash monitor --chip esp32s3 --port /dev/cu.usbmodemXXXX --monitor-baud 115200 --log-format serial --non-interactive
 ```
 
-Cardputer 走的是 ESP32-S3 原生 USB `USB JTAG/serial debug unit`，更稳的流程是用 `usb-reset` 进入下载模式；仓库默认 `cargo run` runner 已经按这个路径配置。
+Cardputer 走的是 ESP32-S3 原生 USB `USB JTAG/serial debug unit`。本机验证稳定的烧录参数是 `--before default-reset --after hard-reset --baud 1500000`；端口名因机器而异，执行 `ls /dev/tty.usbmodem*` 后把示例里的 `/dev/tty.usbmodemXXXX` 替换为实际端口。
 
 默认 `cargo run` 只负责编译 + 烧录。串口监视单独执行，这样可以避开板子重启后 USB 重新枚举带来的 monitor 失败。
 

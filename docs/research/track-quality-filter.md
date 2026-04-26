@@ -10,7 +10,7 @@ Task: #15. Depends on the quality fields added by #12.
 
 ## Setup
 
-- Tool: [scripts/gps_track_filter.py](/Users/mono/Elec/ESP/cardputer-rs/scripts/gps_track_filter.py:1)
+- Tool: [scripts/gps_track_filter.py](/scripts/gps_track_filter.py)
 - Samples: `GPS0004.JSL` (1017 fixes), `GPS0005.JSL` (1441 fixes)
 - Simplifier: VW target = 100 (the new default from #13)
 - Metric: `max_dev_px`, `mean_dev_px` against the *unfiltered* raw track

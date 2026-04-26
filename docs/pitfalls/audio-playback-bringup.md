@@ -4,15 +4,15 @@
 
 This note records the bring-up issues around the speaker playback demo:
 
-- [src/bin/audio_play_tone.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_play_tone.rs:1)
+- [src/bin/audio_play_tone.rs](/src/bin/audio_play_tone.rs)
 
 The codec setup lives in:
 
-- [src/audio.rs](/Users/mono/Elec/ESP/cardputer-rs/src/audio.rs:1)
+- [src/audio.rs](/src/audio.rs)
 
 The main reference path came from the local official `Cardputer-Adv` implementation:
 
-- `/tmp/M5Unified/src/M5Unified.cpp`
+- `<local-reference>/M5Unified/src/M5Unified.cpp`
 
 ## Observable Failure
 

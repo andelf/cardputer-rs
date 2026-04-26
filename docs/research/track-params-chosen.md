@@ -8,10 +8,10 @@ findings, and the recommended default + backup.
 
 Related:
 
-- [scripts/gps_track_sweep.py](/Users/mono/Elec/ESP/cardputer-rs/scripts/gps_track_sweep.py:1)
-- [scripts/render_track_report.py](/Users/mono/Elec/ESP/cardputer-rs/scripts/render_track_report.py:1)
-- [src/bin/gps_sd_jsonl_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/gps_sd_jsonl_demo.rs:64)
-- [task #13](/Users/mono/Elec/ESP/cardputer-rs/docs/research/track-params-chosen.md:1)
+- [scripts/gps_track_sweep.py](/scripts/gps_track_sweep.py)
+- [scripts/render_track_report.py](/scripts/render_track_report.py)
+- [src/bin/gps_sd_jsonl_demo.rs](/src/bin/gps_sd_jsonl_demo.rs)
+- [task #13](/docs/research/track-params-chosen.md)
 
 ## Sweep Setup
 
@@ -87,7 +87,7 @@ max_dev at only 2× the point count.
 ### Primary default: VW target = 100
 
 Concrete change in
-[src/bin/gps_sd_jsonl_demo.rs:66](/Users/mono/Elec/ESP/cardputer-rs/src/bin/gps_sd_jsonl_demo.rs:66):
+[src/bin/gps_sd_jsonl_demo.rs:66](/src/bin/gps_sd_jsonl_demo.rs):
 
 ```rust
 const TRACK_TARGET_POINTS: usize = 100; // was 80

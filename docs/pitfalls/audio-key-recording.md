@@ -4,11 +4,11 @@
 
 This note records the bring-up issues around the key-triggered WAV recording demo:
 
-- [src/bin/audio_record_wav_key.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav_key.rs:1)
+- [src/bin/audio_record_wav_key.rs](/src/bin/audio_record_wav_key.rs)
 
 The stable reference path remains:
 
-- [src/bin/audio_record_wav.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav.rs:1)
+- [src/bin/audio_record_wav.rs](/src/bin/audio_record_wav.rs)
 
 That file is the known-good auto-record variant and should stay untouched while new recording flows are explored.
 

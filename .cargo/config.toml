@@ -1,6 +1,6 @@
 [target.xtensa-esp32s3-none-elf]
-linker = "/Users/mono/.rustup/toolchains/esp/xtensa-esp32s3-elf/esp-12.2.0_20230208/xtensa-esp32s3-elf/bin/xtensa-esp32s3-elf-gcc"
-runner = "espflash flash --chip esp32s3 --baud 1500000 --before default-reset --after hard-reset --port /dev/tty.usbmodem101"
+linker = "xtensa-esp32s3-elf-gcc"
+runner = "espflash flash --chip esp32s3 --baud 1500000 --before default-reset --after hard-reset"
 
 [env]
 ESP_LOG = "info"

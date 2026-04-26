@@ -18,13 +18,13 @@ Status labels:
   - backlight control
   - solid color test
   - text and primitive drawing with `embedded-graphics`
-  - reusable custom display model in [src/display.rs](/Users/mono/Elec/ESP/cardputer-rs/src/display.rs:1)
+  - reusable custom display model in [src/display.rs](/src/display.rs)
   - all active demos now use `ColorInversion::Inverted`
 - Related files:
-  - [src/display.rs](/Users/mono/Elec/ESP/cardputer-rs/src/display.rs:1)
-  - [src/bin/display_colors.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/display_colors.rs:1)
-  - [src/bin/display_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/display_demo.rs:1)
-  - [docs/pitfalls/display-bringup.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/display-bringup.md:1)
+  - [src/display.rs](/src/display.rs)
+  - [src/bin/display_colors.rs](/src/bin/display_colors.rs)
+  - [src/bin/display_demo.rs](/src/bin/display_demo.rs)
+  - [docs/pitfalls/display-bringup.md](/docs/pitfalls/display-bringup.md)
 - Known issues:
   - most examples still duplicate display init instead of sharing one board-level constructor
   - UI layout logic currently lives inside examples
@@ -39,7 +39,7 @@ Status labels:
   - blinking test
   - always-on backlight in display demos
 - Related files:
-  - [src/bin/backlight_blink.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/backlight_blink.rs:1)
+  - [src/bin/backlight_blink.rs](/src/bin/backlight_blink.rs)
 - Known issues:
   - backlight control is not yet wrapped in a dedicated library type
 - Next step:
@@ -53,7 +53,7 @@ Status labels:
   - address scan with `i2cdetect`-style output
   - verified devices present on the board bus
 - Related files:
-  - [src/bin/i2c_scan.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/i2c_scan.rs:1)
+  - [src/bin/i2c_scan.rs](/src/bin/i2c_scan.rs)
 - Known issues:
   - bus ownership and peripheral split are still handled ad hoc inside examples
 - Next step:
@@ -70,9 +70,9 @@ Status labels:
   - modifier tracking
   - screen demo for text input and event display
 - Related files:
-  - [src/keyboard.rs](/Users/mono/Elec/ESP/cardputer-rs/src/keyboard.rs:1)
-  - [src/bin/keyboard_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/keyboard_demo.rs:1)
-  - [docs/pitfalls/keyboard-bringup.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/keyboard-bringup.md:1)
+  - [src/keyboard.rs](/src/keyboard.rs)
+  - [src/bin/keyboard_demo.rs](/src/bin/keyboard_demo.rs)
+  - [docs/pitfalls/keyboard-bringup.md](/docs/pitfalls/keyboard-bringup.md)
 - Known issues:
   - current driver uses polling only
   - no key repeat / debounce policy layer
@@ -90,10 +90,10 @@ Status labels:
   - raw waveform monitor
   - WAV header generation helpers
 - Related files:
-  - [src/audio.rs](/Users/mono/Elec/ESP/cardputer-rs/src/audio.rs:1)
-  - [src/bin/audio_record_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_demo.rs:1)
-  - [docs/pitfalls/audio-record-play-ram.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/audio-record-play-ram.md:1)
-  - [docs/pitfalls/sdcard-raw-handle-lifetime.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/sdcard-raw-handle-lifetime.md:1)
+  - [src/audio.rs](/src/audio.rs)
+  - [src/bin/audio_record_demo.rs](/src/bin/audio_record_demo.rs)
+  - [docs/pitfalls/audio-record-play-ram.md](/docs/pitfalls/audio-record-play-ram.md)
+  - [docs/pitfalls/sdcard-raw-handle-lifetime.md](/docs/pitfalls/sdcard-raw-handle-lifetime.md)
 - Known issues:
   - audio codec support is focused on capture bring-up
   - integrated record/play mode still rebuilds transports in the example instead of through a shared session API
@@ -111,15 +111,15 @@ Status labels:
   - RAM-only integrated record-and-play validation demo
   - SD-backed integrated record-stream-plus-playback demo
 - Related files:
-  - [src/bin/audio_record_wav.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav.rs:1)
-  - [src/bin/audio_record_wav_key.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav_key.rs:1)
-  - [src/bin/audio_record_wav_stream.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_wav_stream.rs:1)
-  - [src/bin/audio_record_play_ram.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_play_ram.rs:1)
-  - [src/bin/audio_record_stream_play_sd.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/audio_record_stream_play_sd.rs:1)
-  - [docs/pitfalls/audio-key-recording.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/audio-key-recording.md:1)
-  - [docs/pitfalls/audio-record-play-ram.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/audio-record-play-ram.md:1)
-  - [docs/pitfalls/audio-recording-format-mismatch.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/audio-recording-format-mismatch.md:1)
-  - [docs/pitfalls/sdcard-raw-handle-lifetime.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/sdcard-raw-handle-lifetime.md:1)
+  - [src/bin/audio_record_wav.rs](/src/bin/audio_record_wav.rs)
+  - [src/bin/audio_record_wav_key.rs](/src/bin/audio_record_wav_key.rs)
+  - [src/bin/audio_record_wav_stream.rs](/src/bin/audio_record_wav_stream.rs)
+  - [src/bin/audio_record_play_ram.rs](/src/bin/audio_record_play_ram.rs)
+  - [src/bin/audio_record_stream_play_sd.rs](/src/bin/audio_record_stream_play_sd.rs)
+  - [docs/pitfalls/audio-key-recording.md](/docs/pitfalls/audio-key-recording.md)
+  - [docs/pitfalls/audio-record-play-ram.md](/docs/pitfalls/audio-record-play-ram.md)
+  - [docs/pitfalls/audio-recording-format-mismatch.md](/docs/pitfalls/audio-recording-format-mismatch.md)
+  - [docs/pitfalls/sdcard-raw-handle-lifetime.md](/docs/pitfalls/sdcard-raw-handle-lifetime.md)
 - Current capability detail:
   - `audio_record_wav`: record to RAM, save after stop
   - `audio_record_wav_key`: key start/stop, record to RAM, save after stop
@@ -144,10 +144,10 @@ Status labels:
   - info demo
   - WAV file output for audio capture
 - Related files:
-  - [src/sdcard.rs](/Users/mono/Elec/ESP/cardputer-rs/src/sdcard.rs:1)
-  - [src/bin/sdcard_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/sdcard_demo.rs:1)
-  - [src/bin/sdcard_info.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/sdcard_info.rs:1)
-  - [docs/pitfalls/sdcard-raw-handle-lifetime.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/sdcard-raw-handle-lifetime.md:1)
+  - [src/sdcard.rs](/src/sdcard.rs)
+  - [src/bin/sdcard_demo.rs](/src/bin/sdcard_demo.rs)
+  - [src/bin/sdcard_info.rs](/src/bin/sdcard_info.rs)
+  - [docs/pitfalls/sdcard-raw-handle-lifetime.md](/docs/pitfalls/sdcard-raw-handle-lifetime.md)
 - Known issues:
   - `FixedTimeSource` uses a fixed timestamp
   - file naming and sequence logic is duplicated in multiple audio examples
@@ -165,8 +165,8 @@ Status labels:
   - official-compatible `0..100%` battery level mapping
   - framebuffer battery UI demo
 - Related files:
-  - [src/battery.rs](/Users/mono/Elec/ESP/cardputer-rs/src/battery.rs:1)
-  - [src/bin/battery_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/battery_demo.rs:1)
+  - [src/battery.rs](/src/battery.rs)
+  - [src/bin/battery_demo.rs](/src/bin/battery_demo.rs)
 - Known issues:
   - current implementation shows voltage and estimated level only
   - charging status is not exposed through the currently verified software path
@@ -184,9 +184,9 @@ Status labels:
   - `Kalman` filtered demo
   - framebuffer-based low-flicker rendering
 - Related files:
-  - [src/imu/mod.rs](/Users/mono/Elec/ESP/cardputer-rs/src/imu/mod.rs:1)
-  - [src/bin/imu_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/imu_demo.rs:1)
-  - [src/bin/imu_demo_kalman.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/imu_demo_kalman.rs:1)
+  - [src/imu/mod.rs](/src/imu/mod.rs)
+  - [src/bin/imu_demo.rs](/src/bin/imu_demo.rs)
+  - [src/bin/imu_demo_kalman.rs](/src/bin/imu_demo_kalman.rs)
 - Known issues:
   - filtering and UI are still example-local
   - no gesture or wakeup policy layer yet
@@ -215,8 +215,8 @@ Status labels:
   - encrypted HID characteristics plus persisted bond restore/save flow
   - advertising / connected / paired state UI
 - Related files:
-  - [src/bin/ble_keyboard_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/ble_keyboard_demo.rs:1)
-  - [docs/pitfalls/ble-hid-keyboard-bonding.md](/Users/mono/Elec/ESP/cardputer-rs/docs/pitfalls/ble-hid-keyboard-bonding.md:1)
+  - [src/bin/ble_keyboard_demo.rs](/src/bin/ble_keyboard_demo.rs)
+  - [docs/pitfalls/ble-hid-keyboard-bonding.md](/docs/pitfalls/ble-hid-keyboard-bonding.md)
 - Known issues:
   - current demo is focused on keyboard transport and pairing behavior
   - host-side coverage still needs broader testing across more desktop and mobile platforms
@@ -233,10 +233,10 @@ Status labels:
 ## Library Structure Notes
 
 - The library already has useful low-level modules:
-  - [src/audio.rs](/Users/mono/Elec/ESP/cardputer-rs/src/audio.rs:1)
-  - [src/display.rs](/Users/mono/Elec/ESP/cardputer-rs/src/display.rs:1)
-  - [src/keyboard.rs](/Users/mono/Elec/ESP/cardputer-rs/src/keyboard.rs:1)
-  - [src/sdcard.rs](/Users/mono/Elec/ESP/cardputer-rs/src/sdcard.rs:1)
+  - [src/audio.rs](/src/audio.rs)
+  - [src/display.rs](/src/display.rs)
+  - [src/keyboard.rs](/src/keyboard.rs)
+  - [src/sdcard.rs](/src/sdcard.rs)
 - The current examples still carry a large amount of repeated board wiring and peripheral session setup.
 - The next maintainability milestone is to move shared bring-up into the library and keep `src/bin/*` focused on behavior and UI.
 
@@ -244,7 +244,7 @@ Status labels:
 
 - Status: `Done`
 - Current capability:
-  - local reference paths for board docs, official examples, codec references, and research notes are documented in [AGENTS.md](/Users/mono/Elec/ESP/cardputer-rs/AGENTS.md:1)
+  - local reference paths for board docs, official examples, codec references, and research notes are documented in [AGENTS.md](/AGENTS.md)
 - Known issues:
   - those references are documented, while the code still does not centralize enough reusable board helpers
 - Next step:

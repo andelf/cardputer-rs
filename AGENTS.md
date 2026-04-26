@@ -7,30 +7,30 @@ These local paths have already been verified on this machine and are safe to use
 ### Board Documentation
 
 - Board summary and pin map:
-  `/Users/mono/Elec/boards/m5stack-cardputer-adv.md`
+  `<local-board-docs>/m5stack-cardputer-adv.md`
 
 ### Official Cardputer Sources
 
 - Arduino library:
-  `/tmp/M5Cardputer`
+  `<local-reference>/M5Cardputer`
 - Factory firmware / ESP-IDF reference:
-  `/tmp/M5Cardputer-UserDemo`
+  `<local-reference>/M5Cardputer-UserDemo`
 
 ### Audio / Codec References
 
 - Local ES8311 header reference:
-  `/tmp/es8311.h`
+  `<local-reference>/es8311.h`
 - Local ES8311 register map reference:
-  `/tmp/es8311_reg.h`
+  `<local-reference>/es8311_reg.h`
 - M5Unified source used to confirm Cardputer-Adv speaker init:
-  `/tmp/M5Unified/src/M5Unified.cpp`
+  `<local-reference>/M5Unified/src/M5Unified.cpp`
 
 ### Project-Adjacent Reference Code
 
 - Local driver pattern reference repository:
-  `/Users/mono/Elec/EDRV`
+  `<local-reference>/EDRV`
 - Earlier Cardputer hardware research notes:
-  `/Users/mono/Repos/agent-research/2026-02-05-m5stack-cardputer-hardware`
+  `<local-reference>/agent-research/2026-02-05-m5stack-cardputer-hardware`
 
 ## Current Working Conventions
 

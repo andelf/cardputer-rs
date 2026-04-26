@@ -4,7 +4,7 @@
 
 This note records the bring-up issues around the GPS NMEA demo:
 
-- [src/bin/gps_nmea_demo.rs](/Users/mono/Elec/ESP/cardputer-rs/src/bin/gps_nmea_demo.rs:1)
+- [src/bin/gps_nmea_demo.rs](/src/bin/gps_nmea_demo.rs)
 
 The main problem during this round was continuous `UART` receive overflow while reading NMEA data from an official M5 GPS module on `UART1`.
 
