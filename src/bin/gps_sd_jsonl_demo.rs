@@ -1391,8 +1391,6 @@ where
     match view {
         ViewMode::Status => {
             Text::new("GPS SD LOGGER", Point::new(16, 30), title_style).draw(display)?;
-            Text::new("Enter start/stop  P pause", Point::new(16, 108), dim_style).draw(display)?;
-            Text::new("Down track while rec", Point::new(118, 108), dim_style).draw(display)?;
         }
         ViewMode::Track => {
             let _ = title_style;
