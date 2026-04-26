@@ -707,23 +707,30 @@ where
                 },
                 Key::Special(SpecialKey::Right) | Key::Char('/') => match *view {
                     ViewMode::Status => {
-                        enter_track_view(
-                            view,
-                            display,
-                            &mut track,
-                            &mut track_render,
-                            &logger_status,
-                        );
+                        if logger_status.recording {
+                            enter_track_view(
+                                view,
+                                display,
+                                &mut track,
+                                &mut track_render,
+                                &logger_status,
+                            );
+                        } else {
+                            enter_files_view(
+                                view,
+                                display,
+                                volume_mgr,
+                                root_dir,
+                                &mut browser,
+                                &mut raw_track,
+                            );
+                        }
                     }
-                    ViewMode::Track => {}
+                    ViewMode::Track => {
+                        enter_status_view(view, display, ui_cache);
+                    }
                     ViewMode::Files => {
-                        enter_track_view(
-                            view,
-                            display,
-                            &mut track,
-                            &mut track_render,
-                            &logger_status,
-                        );
+                        enter_status_view(view, display, ui_cache);
                     }
                 },
                 Key::Char('r') | Key::Char('R') => {
