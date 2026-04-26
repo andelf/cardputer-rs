@@ -88,6 +88,19 @@ enum ViewMode {
     Files,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum LoggerPhase {
+    Idle,
+    Recording,
+    Paused,
+}
+
+#[derive(Clone, Copy)]
+enum NavDirection {
+    Previous,
+    Next,
+}
+
 #[derive(Clone)]
 struct LogFileEntry {
     name: String<12>,
@@ -272,6 +285,14 @@ impl LoggerStatus {
     fn set_error<E: core::fmt::Debug>(&mut self, err: E) {
         self.last_error.clear();
         let _ = write!(self.last_error, "{:?}", err);
+    }
+
+    fn phase(&self) -> LoggerPhase {
+        match (self.recording, self.paused) {
+            (false, _) => LoggerPhase::Idle,
+            (true, true) => LoggerPhase::Paused,
+            (true, false) => LoggerPhase::Recording,
+        }
     }
 }
 
@@ -632,8 +653,8 @@ where
                         browser.dirty = true;
                     }
                 }
-                Key::Special(SpecialKey::Up) | Key::Char(';') => match *view {
-                    ViewMode::Files => {
+                Key::Special(SpecialKey::Up) | Key::Char(';') => {
+                    if *view == ViewMode::Files {
                         if !browser.confirm_delete && browser.move_selection(-1) {
                             prepare_file_preview_loading(&mut browser);
                             draw_file_browser(display, &browser).ok();
@@ -644,25 +665,24 @@ where
                                 &mut raw_track,
                             );
                         }
+                    } else {
+                        enter_next_view(
+                            next_view(*view, NavDirection::Previous, logger_status.phase()),
+                            view,
+                            display,
+                            ui_cache,
+                            volume_mgr,
+                            root_dir,
+                            &mut browser,
+                            &mut raw_track,
+                            &mut track,
+                            &mut track_render,
+                            &logger_status,
+                        );
                     }
-                    ViewMode::Track => {
-                        enter_status_view(view, display, ui_cache);
-                    }
-                    ViewMode::Status => {
-                        if !logger_status.recording {
-                            enter_files_view(
-                                view,
-                                display,
-                                volume_mgr,
-                                root_dir,
-                                &mut browser,
-                                &mut raw_track,
-                            );
-                        }
-                    }
-                },
-                Key::Special(SpecialKey::Down) | Key::Char('.') => match *view {
-                    ViewMode::Files => {
+                }
+                Key::Special(SpecialKey::Down) | Key::Char('.') => {
+                    if *view == ViewMode::Files {
                         if !browser.confirm_delete && browser.move_selection(1) {
                             prepare_file_preview_loading(&mut browser);
                             draw_file_browser(display, &browser).ok();
@@ -673,74 +693,52 @@ where
                                 &mut raw_track,
                             );
                         }
-                    }
-                    ViewMode::Status => {
-                        enter_track_view(
+                    } else {
+                        enter_next_view(
+                            next_view(*view, NavDirection::Next, logger_status.phase()),
                             view,
                             display,
+                            ui_cache,
+                            volume_mgr,
+                            root_dir,
+                            &mut browser,
+                            &mut raw_track,
                             &mut track,
                             &mut track_render,
                             &logger_status,
                         );
                     }
-                    ViewMode::Track => {}
-                },
-                Key::Special(SpecialKey::Left) | Key::Char(',') => match *view {
-                    ViewMode::Status => {
-                        if logger_status.recording {
-                            enter_track_view(
-                                view,
-                                display,
-                                &mut track,
-                                &mut track_render,
-                                &logger_status,
-                            );
-                        } else {
-                            enter_files_view(
-                                view,
-                                display,
-                                volume_mgr,
-                                root_dir,
-                                &mut browser,
-                                &mut raw_track,
-                            );
-                        }
-                    }
-                    ViewMode::Track => {
-                        enter_status_view(view, display, ui_cache);
-                    }
-                    ViewMode::Files => {
-                        enter_status_view(view, display, ui_cache);
-                    }
-                },
-                Key::Special(SpecialKey::Right) | Key::Char('/') => match *view {
-                    ViewMode::Status => {
-                        if logger_status.recording {
-                            enter_track_view(
-                                view,
-                                display,
-                                &mut track,
-                                &mut track_render,
-                                &logger_status,
-                            );
-                        } else {
-                            enter_files_view(
-                                view,
-                                display,
-                                volume_mgr,
-                                root_dir,
-                                &mut browser,
-                                &mut raw_track,
-                            );
-                        }
-                    }
-                    ViewMode::Track => {
-                        enter_status_view(view, display, ui_cache);
-                    }
-                    ViewMode::Files => {
-                        enter_status_view(view, display, ui_cache);
-                    }
-                },
+                }
+                Key::Special(SpecialKey::Left) | Key::Char(',') => {
+                    enter_next_view(
+                        next_view(*view, NavDirection::Previous, logger_status.phase()),
+                        view,
+                        display,
+                        ui_cache,
+                        volume_mgr,
+                        root_dir,
+                        &mut browser,
+                        &mut raw_track,
+                        &mut track,
+                        &mut track_render,
+                        &logger_status,
+                    );
+                }
+                Key::Special(SpecialKey::Right) | Key::Char('/') => {
+                    enter_next_view(
+                        next_view(*view, NavDirection::Next, logger_status.phase()),
+                        view,
+                        display,
+                        ui_cache,
+                        volume_mgr,
+                        root_dir,
+                        &mut browser,
+                        &mut raw_track,
+                        &mut track,
+                        &mut track_render,
+                        &logger_status,
+                    );
+                }
                 Key::Char('r') | Key::Char('R') => {
                     if *view == ViewMode::Track {
                         track.rebuild_from_raw(&raw_track, TRACK_MAX_POINTS.min(512), 0);
@@ -865,6 +863,42 @@ where
             }
         }
         Timer::after(Duration::from_millis(100)).await;
+    }
+}
+
+fn next_view(current: ViewMode, _nav: NavDirection, phase: LoggerPhase) -> ViewMode {
+    match (phase, current) {
+        (LoggerPhase::Idle, ViewMode::Status) => ViewMode::Files,
+        (LoggerPhase::Idle, ViewMode::Files) => ViewMode::Status,
+        (LoggerPhase::Idle, ViewMode::Track) => ViewMode::Status,
+        (LoggerPhase::Recording | LoggerPhase::Paused, ViewMode::Status) => ViewMode::Track,
+        (LoggerPhase::Recording | LoggerPhase::Paused, ViewMode::Track) => ViewMode::Status,
+        (LoggerPhase::Recording | LoggerPhase::Paused, ViewMode::Files) => ViewMode::Status,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn enter_next_view<D>(
+    target: ViewMode,
+    view: &mut ViewMode,
+    display: &mut D,
+    ui_cache: &mut StatusUiCache,
+    volume_mgr: &SdVolumeManager<'_>,
+    root_dir: RawDirectory,
+    browser: &mut FileBrowserState,
+    raw_track: &mut DemoRawTrackState,
+    track: &mut DemoTrackState,
+    track_render: &mut DemoTrackRenderCache,
+    logger_status: &LoggerStatus,
+) where
+    D: DrawTarget<Color = Rgb565>,
+{
+    match target {
+        ViewMode::Status => enter_status_view(view, display, ui_cache),
+        ViewMode::Track => enter_track_view(view, display, track, track_render, logger_status),
+        ViewMode::Files => {
+            enter_files_view(view, display, volume_mgr, root_dir, browser, raw_track)
+        }
     }
 }
 
