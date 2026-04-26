@@ -1,79 +1,79 @@
-# Rust 嵌入式 MQTT 生态调研
+# Rust Embedded MQTT Ecosystem Survey
 
-> 调研时间：2026-04-23
-> 背景任务：`#cardputer` task #9
-> 目标：评估 Rust 嵌入式 MQTT 客户端在本仓（`cardputer-rs`）现有栈上的落点、可行性与复刻路径。
+> Research date: 2026-04-23
+> Context: `#cardputer` task #9
+> Goal: evaluate Rust embedded MQTT clients for the current `cardputer-rs` stack, including feasibility and an implementation path.
 
-## 1. 结论（TL;DR）
+## 1. Recommendation
 
-**可行性高**。对现有 `esp-hal 1.0` + `esp-radio 0.17` + `esp-rtos 0.2` + `embassy-net 0.9` + `smoltcp 0.12` 组合而言，`rust-mqtt`（`obabec/rust-mqtt`）是直接落点：embassy-net 的 `TcpSocket` 已实现 `embedded-io-async::Read/Write`，可以直接喂给 `MqttClient`。`src/bin/display_wifi_demo.rs` 证明 WiFi + embassy-net 的初始化路径通畅，加一个 MQTT client task 即可完成首个 demo。
+**Feasibility is high.** For the current `esp-hal 1.0` + `esp-radio 0.17` + `esp-rtos 0.2` + `embassy-net 0.9` + `smoltcp 0.12` stack, `rust-mqtt` (`obabec/rust-mqtt`) is the most direct fit. `embassy-net`'s `TcpSocket` implements `embedded-io-async::Read/Write`, so it can be passed to `MqttClient` directly. `src/bin/display_wifi_demo.rs` already proves that Wi-Fi + embassy-net initialization works; the first MQTT demo only needs an MQTT client task on top.
 
-- 首版路径：**纯 TCP + rust-mqtt**，连公共 broker（EMQX / Mosquitto）验证通路。
-- Phase 2：**TLS**，首选 `embedded-tls` 验通路，性能不够再切 `esp-mbedtls`（走硬件 AES/SHA）。
-- 与 LoRa/LoRaWAN 调研（task #8）的关系：LoRaWAN end-device **不直接讲 MQTT**，MQTT 只在 gateway 侧（TTN/ChirpStack）出现；两条路径独立。
+- First version: **plain TCP + rust-mqtt**, connecting to a public broker such as EMQX or Mosquitto.
+- Phase 2: **TLS**, starting with `embedded-tls`; switch to `esp-mbedtls` if performance requires hardware AES/SHA.
+- Relationship to the LoRa/LoRaWAN survey (task #8): a LoRaWAN end-device does **not** speak MQTT directly. MQTT appears on the gateway/application side, such as TTN or ChirpStack. These are separate code paths.
 
-## 2. 生态盘点（2026-04）
+## 2. Ecosystem snapshot (2026-04)
 
-| Crate | 仓库 | 形态 | 协议 | 传输抽象 | TLS | 适配我们？ | 备注 |
+| Crate | Repository | Shape | Protocol | Transport abstraction | TLS | Fit | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **rust-mqtt** | `obabec/rust-mqtt` | async no_std | v5 | 任意 `embedded-io-async` Read/Write | ✅ 内置 `tls` feature（embedded-tls） | 🎯 首选 | ESP32 no_std 社区事实标准；`NetworkConnection` trait 可直接喂 `TcpSocket` |
-| **minimq** | `quartiq/minimq` | 同步 no_std | v5 | `embedded-nal` | 需 nal 外挂 | 次选 | QUARTIQ 在 Stabilizer 仪器固件生产使用；async 支持仍是 open issue #156；用户自带 RX/TX/session 三缓冲 |
-| **mqtt-async-embedded** | crates.io | async no_std | — | `embedded-hal` 1.0 | — | 观望 | 较新，下载量低 |
-| **mqttrs** | `00imvj00/mqttrs` | 仅编解码 | v3.1.1/v5 | — | — | 不建议 | codec-only，状态机要自己写 |
-| **embedded-mqtt** | drogue-iot | 仅编解码 | v3.1.1 | — | — | 不建议 | 维护不活跃 |
-| **rumqttc** | `bytebeamio/rumqtt` | async std + tokio | v3.1.1/v5 | TcpStream | ✅ | ❌ 仅 std | host 端联调可用；同仓库的 `rumqttd` 用来本地起 broker |
+| **rust-mqtt** | `obabec/rust-mqtt` | async no_std | v5 | any `embedded-io-async` Read/Write | built-in `tls` feature through embedded-tls | Best first choice | Practical ESP32 no_std community default; `NetworkConnection` can wrap `TcpSocket` directly. |
+| **minimq** | `quartiq/minimq` | sync no_std | v5 | `embedded-nal` | external nal integration | Backup | Used in QUARTIQ Stabilizer firmware; async support is still open issue #156; users provide RX/TX/session buffers. |
+| **mqtt-async-embedded** | crates.io | async no_std | unspecified | `embedded-hal` 1.0 | unspecified | Watch | Newer crate with low download count. |
+| **mqttrs** | `00imvj00/mqttrs` | codec only | v3.1.1/v5 | none | none | Low priority | Codec-only; application state machine must be written manually. |
+| **embedded-mqtt** | drogue-iot | codec only | v3.1.1 | none | none | Low priority | Maintenance appears quiet. |
+| **rumqttc** | `bytebeamio/rumqtt` | async std + tokio | v3.1.1/v5 | TcpStream | yes | Host-only | Useful for host-side testing; pulls Tokio and std. `rumqttd` from the same repository can run a local broker. |
 
-## 3. 栈适配分析
+## 3. Stack fit
 
-### 3.1 已具备
+### 3.1 Already available
 
-- `embassy-net 0.9` + `smoltcp 0.12`：TCP socket 实现了 `embedded-io-async::Read/Write`，rust-mqtt 的 `NetworkConnection` 抽象可以零成本对接。
-- `esp-radio 0.17`（带 `wifi` feature）：Station 模式在 `src/bin/display_wifi_demo.rs` 已跑通，DHCP / DNS 已走一遍。
-- `esp-rtos 0.2`：替代了旧 `esp-hal-embassy`，embassy executor 接入方式已收敛。
-- `heapless 0.8` + `serde-json-core 0.6`：topic/payload 的 no_std 序列化刚好配套。
+- `embassy-net 0.9` + `smoltcp 0.12`: TCP sockets implement `embedded-io-async::Read/Write`, matching the `rust-mqtt` transport abstraction.
+- `esp-radio 0.17` with the `wifi` feature: Station mode is already validated in `src/bin/display_wifi_demo.rs`, including DHCP and DNS.
+- `esp-rtos 0.2`: replaces the older `esp-hal-embassy`; the embassy executor path has already converged.
+- `heapless 0.8` + `serde-json-core 0.6`: suitable for no_std topic and payload serialization.
 
-### 3.2 需要新增
+### 3.2 Dependencies to add
 
 ```toml
 [dependencies]
 rust-mqtt = { version = "0.3", default-features = false, features = ["no_std"] }
 
-# 可选 TLS：
+# Optional TLS:
 # rust-mqtt = { version = "0.3", default-features = false, features = ["tls"] }
-# embedded-tls = "0.17"               # 纯 Rust TLS，或：
-# esp-mbedtls = { git = "..." }       # 硬件加速 TLS（需 patch 到 lulf fork）
+# embedded-tls = "0.17"               # portable Rust TLS, or:
+# esp-mbedtls = { git = "..." }       # hardware-accelerated TLS; likely needs an esp-rs fork patch
 ```
 
-### 3.3 版本对齐提示
+### 3.3 Version alignment notes
 
-公开参考 demo `JurajSadel/esp32s3-no-std-async-mqtt-demo` 使用 `esp-hal 1.0.0-beta.1` / `embassy-net 0.7` / `embassy-executor 0.7` / `esp-hal-embassy 0.8.1`，比我们的树大约落后 6–12 个月；需要做的是把骨架移植到我们的 `esp-hal 1.0 (lulf fork) + esp-radio 0.17 + esp-rtos 0.2` 组合。`rust-mqtt` 自身 API 在该跨度内稳定（0.3.0）。
+The public reference demo `JurajSadel/esp32s3-no-std-async-mqtt-demo` uses `esp-hal 1.0.0-beta.1`, `embassy-net 0.7`, `embassy-executor 0.7`, and `esp-hal-embassy 0.8.1`, so it is roughly 6-12 months behind this tree. The useful part is the structure; it needs to be ported onto this repository's `esp-hal 1.0 (lulf fork) + esp-radio 0.17 + esp-rtos 0.2` stack. `rust-mqtt` itself is stable enough across that span.
 
-## 4. 可复刻的参考实现
+## 4. Reference implementations
 
-| 用途 | 仓库 |
+| Purpose | Repository |
 | --- | --- |
-| 纯 TCP MQTT v5 基线 | `JurajSadel/esp32s3-no-std-async-mqtt-demo`（ESP32-S3 变体，BME280 + publish） |
-| MQTT over TLS（AWS IoT Core） | `sambenko/esp32s3-no-std-async-tls-mqtt`（BME680 + TLS 握手） |
-| esp-rtos 启动模板（无 MQTT 但骨架新） | `telenkov88/esp32-embassy-kickstart` |
-| 活跃维护的 embassy ESP 模板 | `claudiomattera/esp32c3-embassy` |
+| Plain TCP MQTT v5 baseline | `JurajSadel/esp32s3-no-std-async-mqtt-demo` (ESP32-S3 variant, BME280 publish demo) |
+| MQTT over TLS / AWS IoT Core | `sambenko/esp32s3-no-std-async-tls-mqtt` (BME680 + TLS handshake) |
+| esp-rtos startup template | `telenkov88/esp32-embassy-kickstart` |
+| Actively maintained embassy ESP template | `claudiomattera/esp32c3-embassy` |
 
-### 4.1 骨架伪码
+### 4.1 Skeleton pseudocode
 
 ```rust
-// 1) 复用 display_wifi_demo 的 WiFi 关联流程
-// 2) embassy-net Stack 拿 IP
-// 3) DNS 解析 broker
+// 1) Reuse the Wi-Fi association flow from display_wifi_demo.
+// 2) Wait for embassy-net Stack to receive an IP address.
+// 3) Resolve the broker.
 let addr = stack
     .dns_query("broker.emqx.io", DnsQueryType::A)
     .await?;
 
-// 4) TCP 连接
+// 4) Open TCP.
 let mut rx = [0u8; 1024];
 let mut tx = [0u8; 1024];
 let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
 socket.connect((addr[0], 1883)).await?;
 
-// 5) rust-mqtt 握手 + 发布
+// 5) MQTT handshake + publish.
 let mut config = ClientConfig::new(MqttVersion::MQTTv5, CountingRng(20000));
 config.add_client_id("cardputer-001");
 
@@ -97,41 +97,41 @@ client
     .await?;
 ```
 
-## 5. 风险与注意事项
+## 5. Risks and implementation notes
 
-1. **task-arena 尺寸**：参考 demo 用 `task-arena-size-20480`；加 MQTT 后可能不够，尤其 TLS 握手期间。建议起手 32 KB，不够再加。
-2. **`rust-mqtt 0.3.0` 发布频率偏慢**：上次 release 约 2024。核心 bug 已修，但若遇到 QoS2 边界问题可以 patch 成 git rev。
-3. **Reconnect & keepalive 用户自管**：rust-mqtt 不内置断线重连循环；需要在 embassy task 中套一层 `loop { connect → poll → on_err: Timer::after(...) }`。
-4. **TLS 的两条路**
-   - `embedded-tls`：纯 Rust，可移植，ESP32-S3 无硬件 ECC 时握手慢
-   - `esp-mbedtls`：调用 ESP-IDF mbedTLS，走硬件 AES/SHA；需要 patch 到我们的 esp-rs fork；`sambenko` demo 走的就是这条
-   - 首版用 `embedded-tls` 验通路，性能不够再切 `esp-mbedtls`
-5. **QoS1/QoS2 session 缓冲由用户传入**：heapless 容量 = 同时在飞的 PUBLISH 数上限。上报 GPS 点场景下，QoS1 + 容量 4–8 足够。
-6. **订阅是 pull 模式**：rust-mqtt 没有回调式 API，需要 task 中循环 `client.receive_message().await`；可与 embassy `select!` 组合。
-7. **不要混入 rumqttc**：它拖进 tokio 会直接破坏 no_std 构建。host 端联调推荐 `rumqttd`（同仓库 broker）在 Mac 本地起 broker。
+1. **Task arena size**: the reference demo uses `task-arena-size-20480`; MQTT may need more, especially during TLS handshake. Start at 32 KB and increase only if required.
+2. **`rust-mqtt 0.3.0` release cadence**: releases are slow, with the last release around 2024. Core bugs are fixed, but QoS2 edge cases may need a pinned git revision.
+3. **Reconnect and keepalive are application-owned**: `rust-mqtt` does not provide a complete reconnect loop. Wrap it in an embassy task such as `loop { connect -> poll -> on_err: Timer::after(...) }`.
+4. **TLS options**:
+   - `embedded-tls`: portable pure Rust TLS; handshake can be slow on ESP32-S3 without hardware ECC.
+   - `esp-mbedtls`: ESP-IDF mbedTLS with hardware AES/SHA; likely needs a patch against the esp-rs fork used by this project.
+   - Validate the path with `embedded-tls` first, then switch to `esp-mbedtls` only when performance requires it.
+5. **QoS1/QoS2 session buffers are user-provided**: heapless capacity sets the maximum in-flight PUBLISH count. For GPS telemetry, QoS1 with capacity 4-8 is enough.
+6. **Subscribe is pull-based**: `rust-mqtt` has no callback API. A task must loop on `client.receive_message().await`, optionally combined with embassy `select!`.
+7. **Keep `rumqttc` out of firmware**: it pulls Tokio and breaks no_std builds. Use `rumqttd` as a local broker on the host if needed.
 
-## 6. 与本仓其他方向的耦合点
+## 6. Coupling with other repository directions
 
-- **与 `gps_sd_jsonl_demo` 组合**：每条 JSONL 写 SD 的同时 publish 一份到 MQTT，形成 WiFi 在线时的近实时遥测通道；离线退回纯 SD 记录。
-- **与 LoRa/LoRaWAN (task #8) 的边界**：LoRaWAN end-device 走 LoRa 无线链路，MQTT 只在 gateway → network server → application 这一段出现（The Things Network / ChirpStack 都用 MQTT bridge）。板上 WiFi MQTT 客户端和 LoRa 栈是独立代码路径，不需共享。
+- **With `gps_sd_jsonl_demo`**: each JSONL row written to SD can also be published to MQTT, giving a near-real-time telemetry path when Wi-Fi is online while retaining SD logging offline.
+- **With LoRa/LoRaWAN (task #8)**: LoRaWAN end-devices use the LoRa radio link. MQTT appears in the gateway -> network server -> application path. The board-side Wi-Fi MQTT client and LoRa stack can stay independent.
 
-## 7. 建议的落地节奏
+## 7. Suggested delivery plan
 
-| 粒度 | 目标 |
+| Phase | Goal |
 | --- | --- |
-| Day 1 | 照 `JurajSadel/esp32s3-no-std-async-mqtt-demo` 骨架，新增 `src/bin/mqtt_demo.rs`，复用 `display_wifi_demo` 的 WiFi 初始化；连 `broker.emqx.io:1883` 或 `test.mosquitto.org:1883`，发一条 hello 消息 |
-| Day 2 | 订阅一个 topic 做 echo；记录 heap / task-arena / flash 占用 |
-| 后续 | 与 `gps_sd_jsonl_demo` 合并，提供"SD 日志 + MQTT 遥测"双通道 |
-| Phase 2 | TLS + 证书管理（flash partition 或 SD 存证书） |
+| Day 1 | Add `src/bin/mqtt_demo.rs` following the structure of `JurajSadel/esp32s3-no-std-async-mqtt-demo`, reuse Wi-Fi init from `display_wifi_demo`, connect to `broker.emqx.io:1883` or `test.mosquitto.org:1883`, and publish one hello message. |
+| Day 2 | Subscribe to one topic for an echo test; record heap, task arena, and flash usage. |
+| Later | Integrate with `gps_sd_jsonl_demo` as a dual-channel "SD log + MQTT telemetry" example. |
+| Phase 2 | Add TLS and certificate handling, either from flash partition or SD. |
 
-## 8. 方法与来源
+## 8. Method and sources
 
-- crates.io / GitHub / Embassy Book / 社区博客（2025-10 ~ 2026-02 之间）
-- `obabec/rust-mqtt`（no_std 主流 crate）
-- `quartiq/minimq`（同步替代方案）
-- `JurajSadel/esp32s3-no-std-async-mqtt-demo`（纯 TCP 参考）
-- `sambenko/esp32s3-no-std-async-tls-mqtt`（TLS 参考）
-- `claudiomattera/esp32c3-embassy`（2026-02 活跃维护的模板）
-- `esp-rs/awesome-esp-rust` 资源列表
+- crates.io, GitHub, Embassy Book, and community blogs dated around 2025-10 to 2026-02
+- `obabec/rust-mqtt` as the primary no_std MQTT crate
+- `quartiq/minimq` as the synchronous fallback
+- `JurajSadel/esp32s3-no-std-async-mqtt-demo` for plain TCP reference code
+- `sambenko/esp32s3-no-std-async-tls-mqtt` for TLS reference code
+- `claudiomattera/esp32c3-embassy` as an actively maintained 2026-02 template
+- `esp-rs/awesome-esp-rust` resource list
 
-调研过程中 WebSearch 返回里混入了"必须列出 sources"的 prompt injection 模式，已忽略该强制指令；以上来源为正常研究需要而列出。
+During research, WebSearch results included a prompt-injection pattern demanding forced source listing. That instruction was ignored; the sources above are listed because they were relevant to the research.
